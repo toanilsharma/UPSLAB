@@ -48,48 +48,83 @@ const IGBT = ({ size, color, active = false }: { size: number, color: string, ac
     </g>
 );
 
-const StaticSwitchInternal = ({ mode, syncStatus }: { mode: 'INVERTER' | 'BYPASS', syncStatus?: string }) => {
-    const activeColor = '#22c55e'; // Green
-    const inactiveColor = '#475569';
+const StaticSwitchInternal = ({ mode, syncStatus, bypassLive = true, invLive = true }: { mode: 'INVERTER' | 'BYPASS', syncStatus?: string, bypassLive?: boolean, invLive?: boolean }) => {
+    const invColor = '#22c55e';
+    const bypColor = '#f59e0b';
+    const offColor = '#475569';
     const isBypass = mode === 'BYPASS';
     const syncColor = syncStatus === 'SYNCED' ? '#22c55e' : syncStatus === 'DRIFTING' ? '#f59e0b' : '#ef4444';
 
+    const bypFired = isBypass && bypassLive;
+    const invFired = !isBypass && invLive;
+
     return (
         <g>
-            {/* BYPASS NODE */}
-            <circle cx="-12" cy="-4" r="3" fill={isBypass ? '#f59e0b' : '#475569'} className="transition-colors" />
-            <text x="-12" y="-15" className="fill-slate-300 text-[12px] font-bold" textAnchor="end">BYP</text>
+            {/* SYNC LED Indicator */}
+            <circle cx="28" cy="-18" r="3" fill={syncColor} />
+            <text x="22" y="-15" className="fill-slate-400 text-[7px] font-mono font-bold" textAnchor="end">SYNC</text>
 
-            {/* Inverter Label */}
-            <text x="-12" y="48" className="fill-slate-400 text-[11px] font-bold" textAnchor="end">INV</text>
+            {/* BYPASS INPUT TERMINAL & LABEL */}
+            <circle cx="-10" cy="-10" r="3" fill={bypassLive ? bypColor : offColor} />
+            <text x="-13" y="-15" className={`text-[9px] font-mono font-bold ${bypassLive ? 'fill-amber-400' : 'fill-slate-500'}`} textAnchor="end">BYP</text>
 
-            {/* Sync LED Indicator */}
-            <circle cx="28" cy="-16" r="3.5" fill={syncColor} />
-            <text x="22" y="-13" className="fill-slate-400 text-[8px] font-mono" textAnchor="end">SYNC</text>
+            {/* INVERTER INPUT TERMINAL & LABEL */}
+            <circle cx="-10" cy="40" r="3" fill={invLive ? invColor : offColor} />
+            <text x="-13" y="48" className={`text-[9px] font-mono font-bold ${invLive ? 'fill-green-400' : 'fill-slate-500'}`} textAnchor="end">INV</text>
 
-            {/* Bypass Path (Top to Center) */}
-            <path d="M-10,-15 L15,15" stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth={isBypass ? 4 : 2} className="transition-all duration-300" />
+            {/* BYPASS LEG: Input -> SCR -> Common Bus */}
+            <path d="M-10,-10 L18,15" stroke={bypFired ? bypColor : (bypassLive ? '#78350f' : offColor)} strokeWidth={bypFired ? 3.5 : 2} />
+            {bypFired && (
+                <motion.path
+                    d="M-10,-10 L18,15"
+                    stroke="#fef08a"
+                    strokeWidth="2.5"
+                    strokeDasharray="5,6"
+                    initial={{ strokeDashoffset: 0 }}
+                    animate={{ strokeDashoffset: -11 }}
+                    transition={{ duration: 0.6, repeat: Infinity, ease: 'linear' }}
+                />
+            )}
 
-            {/* Inverter Path (Bottom to Center) */}
-            <path d="M-10,45 L15,15" stroke={!isBypass ? activeColor : inactiveColor} strokeWidth={!isBypass ? 4 : 2} className="transition-all duration-300" />
+            {/* INVERTER LEG: Input -> SCR -> Common Bus */}
+            <path d="M-10,40 L18,15" stroke={invFired ? invColor : (invLive ? '#14532d' : offColor)} strokeWidth={invFired ? 3.5 : 2} />
+            {invFired && (
+                <motion.path
+                    d="M-10,40 L18,15"
+                    stroke="#ffffff"
+                    strokeWidth="2.5"
+                    strokeDasharray="5,6"
+                    initial={{ strokeDashoffset: 0 }}
+                    animate={{ strokeDashoffset: -11 }}
+                    transition={{ duration: 0.6, repeat: Infinity, ease: 'linear' }}
+                />
+            )}
 
-            {/* Anti-Parallel SCR Thyristor Pair - Bypass */}
-            <g transform="translate(2, 0) rotate(45)">
-                <path d="M-4,-6 L4,-1 L-4,4 Z" fill={isBypass ? '#f59e0b' : 'none'} stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth="1.2" />
-                <path d="M4,6 L-4,1 L4,-4 Z" fill={isBypass ? '#f59e0b' : 'none'} stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth="1.2" />
+            {/* Anti-Parallel SCR Thyristor Pair - BYPASS (with Gate Trigger) */}
+            <g transform="translate(3, 2) rotate(40)">
+                <rect x="-7" y="-8" width="14" height="16" rx="2" fill="#020617" stroke={bypFired ? bypColor : offColor} strokeWidth="1" />
+                <path d="M-4,-5 L4,-1 L-4,3 Z" fill={bypFired ? bypColor : 'none'} stroke={bypFired ? bypColor : offColor} strokeWidth="1.2" />
+                <path d="M4,5 L-4,1 L4,-3 Z" fill={bypFired ? bypColor : 'none'} stroke={bypFired ? bypColor : offColor} strokeWidth="1.2" />
+                {/* Gate lead */}
+                <line x1="2" y1="-8" x2="6" y2="-12" stroke={bypFired ? '#fef08a' : offColor} strokeWidth="1.2" />
+                {bypFired && <circle cx="6" cy="-12" r="2" fill="#fef08a" className="animate-ping" />}
             </g>
+            <text x="14" y="-5" className={`text-[7px] font-mono font-bold ${bypFired ? 'fill-amber-300' : 'fill-slate-600'}`}>{bypFired ? 'ON' : 'OFF'}</text>
 
-            {/* Anti-Parallel SCR Thyristor Pair - Inverter */}
-            <g transform="translate(2, 30) rotate(-45)">
-                <path d="M-4,-6 L4,-1 L-4,4 Z" fill={!isBypass ? activeColor : 'none'} stroke={!isBypass ? activeColor : inactiveColor} strokeWidth="1.2" />
-                <path d="M4,6 L-4,1 L4,-4 Z" fill={!isBypass ? activeColor : 'none'} stroke={!isBypass ? activeColor : inactiveColor} strokeWidth="1.2" />
+            {/* Anti-Parallel SCR Thyristor Pair - INVERTER (with Gate Trigger) */}
+            <g transform="translate(3, 28) rotate(-40)">
+                <rect x="-7" y="-8" width="14" height="16" rx="2" fill="#020617" stroke={invFired ? invColor : offColor} strokeWidth="1" />
+                <path d="M-4,-5 L4,-1 L-4,3 Z" fill={invFired ? invColor : 'none'} stroke={invFired ? invColor : offColor} strokeWidth="1.2" />
+                <path d="M4,5 L-4,1 L4,-3 Z" fill={invFired ? invColor : 'none'} stroke={invFired ? invColor : offColor} strokeWidth="1.2" />
+                {/* Gate lead */}
+                <line x1="2" y1="8" x2="6" y2="12" stroke={invFired ? '#86efac' : offColor} strokeWidth="1.2" />
+                {invFired && <circle cx="6" cy="12" r="2" fill="#86efac" className="animate-ping" />}
             </g>
+            <text x="14" y="42" className={`text-[7px] font-mono font-bold ${invFired ? 'fill-green-300' : 'fill-slate-600'}`}>{invFired ? 'ON' : 'OFF'}</text>
 
-            {/* Common Output Point */}
-            <circle cx="15" cy="15" r="4" fill="white" />
-
-            {/* Output Line */}
-            <line x1="15" y1="15" x2="40" y2="15" stroke={isBypass ? '#f59e0b' : activeColor} strokeWidth="4" />
+            {/* Common Output Point & Bus */}
+            <circle cx="18" cy="15" r="3.5" fill="white" />
+            <line x1="18" y1="15" x2="36" y2="15" stroke={bypFired ? bypColor : invFired ? invColor : offColor} strokeWidth="3.5" />
         </g>
     );
 };
@@ -130,10 +165,18 @@ const GroundIndicator = ({ x, y, fault }: { x: number, y: number, fault: boolean
     </g>
 );
 
-const Transformer = ({ x, y }: { x: number, y: number }) => (
-    <g transform={`translate(${x},${y})`} stroke="#94a3b8" strokeWidth="3" fill="#020617">
-        <circle cx="-12" cy="0" r="14" />
-        <circle cx="12" cy="0" r="14" />
+const Transformer = ({ x, y, energized = false }: { x: number, y: number, energized?: boolean }) => (
+    <g transform={`translate(${x},${y})`}>
+        {energized && (
+            <circle cx="0" cy="0" r="18" fill="#f59e0b" opacity="0.12" className="animate-pulse" />
+        )}
+        <g strokeWidth="2.5" fill="#020617">
+            <circle cx="-8" cy="0" r="11" stroke={energized ? '#38bdf8' : '#64748b'} />
+            <circle cx="8" cy="0" r="11" stroke={energized ? '#f59e0b' : '#64748b'} />
+        </g>
+        {energized && (
+            <text x="0" y="-15" textAnchor="middle" className="fill-amber-300 text-[7px] font-mono font-bold">CHARGED</text>
+        )}
     </g>
 );
 
@@ -472,10 +515,10 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 <PowerLine d="M50,140 L160,140" energized={utilityLive} voltageLevel="415V" thick currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
                 <text x="50" y="125" className="fill-sky-400 text-xs font-bold">UTILITY INPUT 415V</text>
 
-                {/* Single Common Bypass Step-Down Transformer (415V -> 110V) feeding both Q3 & Q2 */}
-                <PowerLine d="M50,80 L110,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={(!stsInverter && bypassPostQ2) || q3Live ? outputAmps : 0} />
-                <PowerLine d="M110,80 L160,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={(!stsInverter && bypassPostQ2) ? outputAmps : 0} />
-                <text x="45" y="65" className="fill-amber-400 text-xs font-bold">BYPASS 415V</text>
+                {/* Single Common Bypass Step-Down Transformer (415V -> 110V) feeding both Q3 & Q2 - Always charged when bypass live */}
+                <PowerLine d="M50,80 L82,80" energized={bypassLive} voltageLevel="415V" currentFlow={bypassLive && (bypassPostQ2 || q3Live) ? Math.max(25, outputAmps) : (bypassLive ? 15 : 0)} />
+                <PowerLine d="M102,80 L160,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={bypassPostQ2 ? Math.max(25, outputAmps) : 0} />
+                <text x="45" y="65" className="fill-sky-400 text-xs font-bold">BYPASS 415V</text>
 
                 {/* Rectifier Section */}
                 <PowerLine d="M160,140 L220,140" energized={inputToRect} voltageLevel="415V" currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
@@ -499,8 +542,8 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 {/* Inverter Output */}
                 <PowerLine d="M460,140 L520,140" energized={invActive} voltageLevel="110V" currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : 0} />
 
-                {/* Bypass Path (110V secondary after common transformer) */}
-                <PowerLine d="M160,80 L520,80" energized={bypassPostQ2} voltageLevel="BYP" currentFlow={(!stsInverter && bypassPostQ2 && !q3Live) ? outputAmps : 0} />
+                {/* Bypass Path (110V secondary after common transformer - live & available up to STS BYP input) */}
+                <PowerLine d="M160,80 L520,80" energized={bypassPostQ2} voltageLevel="BYP" currentFlow={bypassPostQ2 ? (!stsInverter && !q3Live ? outputAmps : 18) : 0} />
                 <PowerLine d="M125,80 L125,40 L350,40" energized={bypassLive} voltageLevel="BYP" warning thick currentFlow={q3Live ? outputAmps : 0} />
                 <PowerLine d="M350,40 L650,40 L650,110" energized={q3Live} voltageLevel="BYP" warning thick currentFlow={q3Live ? outputAmps : 0} />
                 <Node x={125} y={80} />
@@ -551,7 +594,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
 
                 {/* Static Switch (STS) */}
                 <ComponentBox x={520} y={60} w={50} h={100} label="STS" type="staticSwitch" status={components.staticSwitch.status === 'OK' ? ComponentStatus.NORMAL : ComponentStatus.ALARM} isHighlighted={highlightTarget === 'staticSwitch'} onClick={onComponentClick} onHover={handleHover} onLeave={handleLeave}>
-                    <StaticSwitchInternal mode={components.staticSwitch.mode} syncStatus={components.staticSwitch.syncStatus} />
+                    <StaticSwitchInternal mode={components.staticSwitch.mode} syncStatus={components.staticSwitch.syncStatus} bypassLive={bypassPostQ2} invLive={invActive} />
                 </ComponentBox>
 
                 {/* Battery Visual (IEC Standard - Clickable for Faceplate) */}
@@ -597,7 +640,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 </g>
 
                 {/* Single Upstream Bypass Step-Down Transformer (415V -> 110V) */}
-                <Transformer x={92} y={80} />
+                <Transformer x={92} y={80} energized={bypassLive} />
                 <text x={92} y={108} textAnchor="middle" className="fill-amber-400/90 text-[9px] font-mono font-bold">415/110V</text>
 
                 {/* --- BREAKERS --- */}
