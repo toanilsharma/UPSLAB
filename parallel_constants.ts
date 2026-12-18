@@ -99,6 +99,11 @@ export const INITIAL_PARALLEL_STATE: ParallelSimulationState = {
         groundFault: false,
         syncDrift: false,
     },
+    controls: {
+        loadScalePct: 100,
+        nonLinearLoad: true,
+        gensetMode: false,
+    },
     alarms: [],
     lastTick: 0,
 };

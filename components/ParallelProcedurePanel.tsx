@@ -11,10 +11,12 @@ interface ProcedurePanelProps {
     completed: boolean;
     failedReason: string | null;
     mistakeCount: number;
+    examMode?: boolean;
+    onToggleExamMode?: () => void;
 }
 
 export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
-    procedure, currentStepIndex, state, onNextStep, onSelectProcedure, completed, failedReason, mistakeCount
+    procedure, currentStepIndex, state, onNextStep, onSelectProcedure, completed, failedReason, mistakeCount, examMode = false, onToggleExamMode
 }) => {
     const activeStepRef = useRef<HTMLDivElement>(null);
 
@@ -74,7 +76,18 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
             <div className="p-4 bg-slate-800 border-b border-slate-700 shadow-md z-10">
                 <div className="flex justify-between items-center mb-2">
                     <h2 className="font-bold text-blue-400 text-lg tracking-tight">{procedure.id.toUpperCase()}</h2>
-                    <button onClick={() => onSelectProcedure('')} className="text-xs text-slate-400 hover:text-white underline font-bold tracking-wider">EXIT</button>
+                    <div className="flex items-center gap-2">
+                        {onToggleExamMode && (
+                            <button
+                                onClick={onToggleExamMode}
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded border transition-colors ${examMode ? 'bg-purple-900/70 border-purple-400 text-purple-200' : 'bg-cyan-900/50 border-cyan-500/50 text-cyan-300'}`}
+                                title="Guided Mode shows hints & target highlights; Exam Mode hides all hints"
+                            >
+                                {examMode ? '🎓 EXAM' : '💡 GUIDED'}
+                            </button>
+                        )}
+                        <button onClick={() => onSelectProcedure('')} className="text-xs text-slate-400 hover:text-white underline font-bold tracking-wider">EXIT</button>
+                    </div>
                 </div>
                 <div className="flex justify-between items-start gap-2">
                     <p className="text-sm text-slate-300 leading-snug">{procedure.description}</p>
@@ -102,7 +115,7 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
                                 <span className={`text-sm font-bold ${isCurrent ? 'text-white' : 'text-slate-400'}`}>Step {step.id}</span>
                             </div>
                             <p className="text-sm text-slate-300 ml-9 leading-relaxed">{step.description}</p>
-                            {isCurrent && step.hint && (
+                            {isCurrent && step.hint && !examMode && (
                                 <div className="mt-2 ml-9 text-xs text-blue-300 italic border-l-2 border-blue-500/30 pl-2">
                                     Hint: {step.hint}
                                 </div>
@@ -118,9 +131,10 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
                         <p className="text-sm text-green-200 mb-4">System stabilized in target configuration.</p>
                         
                         <div className="inline-block px-4 py-2 bg-black/30 rounded mb-4">
-                            <span className="text-xs text-slate-400 uppercase tracking-widest mr-2">Performance</span>
-                            <span className={`font-mono font-bold ${mistakeCount === 0 ? 'text-green-400' : 'text-yellow-400'}`}>
-                                {mistakeCount === 0 ? 'PERFECT EXECUTION' : `${mistakeCount} SAFETY VIOLATIONS`}
+                            <div className="text-[10px] text-slate-400 font-mono mb-1">{examMode ? 'EXAM CERTIFICATION' : 'GUIDED TRAINING'}</div>
+                            <span className="text-xs text-slate-400 uppercase tracking-widest mr-2">Grade</span>
+                            <span className={`font-mono font-bold ${mistakeCount === 0 ? 'text-green-400' : mistakeCount <= 2 ? 'text-yellow-400' : 'text-red-400'}`}>
+                                {mistakeCount === 0 ? 'GRADE A (PERFECT)' : mistakeCount <= 2 ? `GRADE B (${mistakeCount} ERRORS)` : `NEEDS REVIEW (${mistakeCount} ERRORS)`}
                             </span>
                         </div>
                         
@@ -146,9 +160,9 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
                 <button
                     disabled={!isStepValid || completed || !!failedReason}
                     onClick={onNextStep}
-                    className={`w-full py-3 rounded font-bold transition-all shadow-lg text-sm tracking-wider uppercase ${isStepValid ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-500/30 scale-100' : 'bg-slate-700 text-slate-500 cursor-not-allowed opacity-50'}`}
+                    className={`w-full py-3 rounded font-bold transition-all shadow-lg text-sm tracking-wider uppercase ${isStepValid ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/30 animate-pulse' : 'bg-slate-700 text-slate-500 cursor-not-allowed opacity-50'}`}
                 >
-                    {isStepValid ? 'Confirm Verification Step' : 'Awaiting Valid Action...'}
+                    {isStepValid ? '✓ STEP VALIDATED — CLICK NEXT' : 'Awaiting Valid Action...'}
                 </button>
             </div>
         </div>

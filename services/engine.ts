@@ -133,6 +133,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
             const targetVoltage = s.components.rectifier.boostCharge ? 235 : 225;
             const progress = (10.0 - s.components.rectifier.startTimer) / 10.0;
             s.components.rectifier.voltageOut = targetVoltage * progress;
+            s.components.rectifier.prechargePct = Math.min(100, progress * 200); // First 5s: DC Link Pre-charge
+            s.components.rectifier.walkInPct = Math.max(0, (progress - 0.5) * 200); // Next 5s: Soft Walk-in
 
             if (s.components.rectifier.startTimer <= 0) {
                 s.components.rectifier.status = ComponentStatus.NORMAL;

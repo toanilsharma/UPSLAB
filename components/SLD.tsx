@@ -394,7 +394,13 @@ const ComponentBox = ({ x, y, w, h, label, status, onClick, onHover, onLeave, ch
             </g>
 
             {status === ComponentStatus.STARTING && timer !== undefined && (
-                <text x={w / 2} y={h / 2 + 25} textAnchor="middle" className="fill-white text-[16px] font-mono font-black drop-shadow-lg animate-pulse">{timer.toFixed(1)}s {type.includes('rectifier') ? '(DC BLD)' : '(AC BLD)'}</text>
+                <g>
+                    <rect x={6} y={h - 10} width={w - 12} height={4} rx="2" className="fill-slate-900" />
+                    <rect x={6} y={h - 10} width={Math.max(4, (w - 12) * Math.min(1, (10 - timer) / 10))} height={4} rx="2" className="fill-cyan-400 transition-all duration-200" />
+                    <text x={w / 2} y={h / 2 + 22} textAnchor="middle" className="fill-white text-[10px] font-mono font-black drop-shadow-lg animate-pulse">
+                        {timer.toFixed(1)}s {type.includes('rectifier') ? (timer > 5 ? 'PRE-CHG' : 'WALK-IN') : 'SYNC'}
+                    </text>
+                </g>
             )}
 
             <circle cx={w - 12} cy={12} r={4} className={status === ComponentStatus.NORMAL ? 'fill-green-400 animate-pulse' : 'fill-slate-600'} />
@@ -408,6 +414,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
     const { breakers, voltages, components, currents, battery, faults } = state;
     const [showHints, setShowHints] = useState(true);
     const [showThermal, setShowThermal] = useState(false);
+    const [zoom, setZoom] = useState(1);
     const [hoveredId, setHoveredId] = useState<string | null>(null);
     const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
@@ -497,7 +504,16 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
             </div>
 
 
-            <svg viewBox="0 -10 850 420" className="w-full h-full">
+            {/* Zoom / Fit Controls (Bottom Right) */}
+            <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded px-1.5 py-1 text-[10px] font-mono">
+                <button onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} className="px-1.5 py-0.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded" title="Zoom Out">-</button>
+                <button onClick={() => setZoom(1)} className="px-1.5 py-0.5 text-cyan-400 hover:text-white hover:bg-slate-800 rounded font-bold" title="Fit to Screen">
+                    {zoom === 1 ? 'FIT' : `${Math.round(zoom * 100)}%`}
+                </button>
+                <button onClick={() => setZoom(z => Math.min(1.5, +(z + 0.1).toFixed(2)))} className="px-1.5 py-0.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded" title="Zoom In">+</button>
+            </div>
+
+            <svg viewBox="0 -10 850 420" className="w-full h-full transition-transform duration-200" style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}>
                 <defs>
                     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
                         <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#334155" strokeWidth="0.5" opacity="0.3" />
@@ -508,6 +524,12 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 {/* --- MAINTENANCE BYPASS ZONE --- */}
                 <rect x="20" y="14" width="790" height="62" fill="none" stroke="#f97316" strokeWidth="2" strokeDasharray="8,4" rx="8" className="opacity-40" />
                 <text x="32" y="10" className="fill-orange-400 text-[12px] font-bold font-mono tracking-widest uppercase">Maintenance Bypass Interlock Zone</text>
+                {q3Live && breakers[BreakerId.Q4] && (
+                    <g transform="translate(505, 4)">
+                        <rect x="0" y="-8" width="215" height="16" rx="3" fill="#7c2d12" stroke="#fb923c" strokeWidth="1" />
+                        <text x="107" y="3" textAnchor="middle" className="fill-amber-200 text-[9px] font-mono font-bold animate-pulse">⚡ MAKE-BEFORE-BREAK PARALLEL LOOP</text>
+                    </g>
+                )}
 
                 {/* --- POWER LINES --- */}
 

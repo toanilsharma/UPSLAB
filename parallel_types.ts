@@ -131,6 +131,11 @@ export interface ParallelSimulationState {
         groundFault: boolean;
         syncDrift: boolean;
     };
+    controls?: {
+        loadScalePct: number;
+        nonLinearLoad: boolean;
+        gensetMode: boolean;
+    };
     alarms: string[];
     lastTick: number;
 }

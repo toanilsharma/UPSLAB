@@ -42,6 +42,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
     const [activeTab, setActiveTab] = useState<'LOGS' | 'SYNC'>('LOGS');
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
+    const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
+    const [examMode, setExamMode] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
     const [mobileTab, setMobileTab] = useState<MobileTab>('SLD');
     const logContainerRef = useRef<HTMLDivElement>(null);
@@ -285,6 +287,28 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
         return () => clearInterval(interval);
     }, [failReason, booted, monitorEvents, autoMode, activeProcedure]);
 
+    // Global Keyboard Shortcuts
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+            if (e.key === 'Escape') {
+                setSelectedComp(null);
+                setShowFaultPanel(false);
+                setShowQuickRef(false);
+                setShowAchievements(false);
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                setAlarmsAcked(true);
+            } else if (e.key.toLowerCase() === 'f') {
+                setShowFaultPanel(s => !s);
+            } else if (e.key.toLowerCase() === 'r') {
+                startProcedure('');
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, []);
+
     const toggleBreaker = useCallback((id: string) => {
         if (failReason) return;
         const bid = id as ParallelBreakerId;
@@ -293,6 +317,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
         const check = checkParallelInterlock('BREAKER', id, newState, state);
         if (!check.allowed) {
             audioService.play('error');
+            setBlockedBreakerId(id);
+            setTimeout(() => setBlockedBreakerId(null), 700);
             setNotification({ msg: check.reason || 'Blocked', type: 'error' });
             addLog(`Interlock blocked ${id}: ${check.reason}`, 'ERROR');
             setTimeout(() => setNotification(null), 3000);
@@ -603,6 +629,53 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 </div>
                                 <div className="text-[9px] text-slate-500 mt-0.5 font-mono">IEC 62040-3 §5.3.4</div>
                             </button>
+
+                            <h3 className="text-cyan-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-white/10 pt-2">Plant &amp; Load Lab</h3>
+                            <div className="space-y-2">
+                                <div>
+                                    <div className="flex justify-between text-[11px] mb-1">
+                                        <span className="text-slate-400">System Load Demand</span>
+                                        <span className={`font-mono font-bold ${(state.controls?.loadScalePct ?? 100) > 100 ? 'text-amber-400' : 'text-cyan-400'}`}>
+                                            {state.controls?.loadScalePct ?? 100}% ({state.loadKW.toFixed(0)} kW)
+                                        </span>
+                                    </div>
+                                    <input
+                                        type="range"
+                                        min={20}
+                                        max={150}
+                                        step={5}
+                                        value={state.controls?.loadScalePct ?? 100}
+                                        onChange={(e) => {
+                                            const val = Number(e.target.value);
+                                            setState(prev => ({
+                                                ...prev,
+                                                controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), loadScalePct: val }
+                                            }));
+                                        }}
+                                        className="w-full accent-cyan-500 cursor-pointer"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                        onClick={() => setState(prev => ({
+                                            ...prev,
+                                            controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), nonLinearLoad: !(prev.controls?.nonLinearLoad ?? true) }
+                                        }))}
+                                        className={`text-[10px] p-1.5 rounded border font-bold ${state.controls?.nonLinearLoad ?? true ? 'bg-cyan-900/60 border-cyan-500 text-cyan-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                                    >
+                                        {(state.controls?.nonLinearLoad ?? true) ? 'Non-Linear IT' : 'Linear Load'}
+                                    </button>
+                                    <button
+                                        onClick={() => setState(prev => ({
+                                            ...prev,
+                                            controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), gensetMode: !prev.controls?.gensetMode }
+                                        }))}
+                                        className={`text-[10px] p-1.5 rounded border font-bold ${state.controls?.gensetMode ? 'bg-amber-900/60 border-amber-500 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                                    >
+                                        {state.controls?.gensetMode ? '⛽ Genset' : '🏭 Utility'}
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 )}
@@ -675,6 +748,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 state={state}
                                 onBreakerToggle={toggleBreaker}
                                 onComponentClick={setSelectedComp}
+                                blockedBreakerId={blockedBreakerId}
+                                highlightTarget={!examMode && activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
                             />
                         </div>
                         <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : activeTab === 'SYNC' ? 'h-72' : 'h-36'}`}>
@@ -741,6 +816,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                         completed={procedureCompleted}
                         failedReason={failReason}
                         mistakeCount={mistakes}
+                        examMode={examMode}
+                        onToggleExamMode={() => setExamMode(m => !m)}
                     />
                 </div>
             )}

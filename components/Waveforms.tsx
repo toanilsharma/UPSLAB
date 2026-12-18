@@ -1,5 +1,5 @@
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SimulationState, ComponentStatus } from '../types';
 
 interface WaveformsProps {
@@ -13,6 +13,9 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
     const transientRef = useRef(0);
     const stateRef = useRef(state);
     stateRef.current = state;
+    const [showDcBus, setShowDcBus] = useState(false);
+    const showDcBusRef = useRef(showDcBus);
+    showDcBusRef.current = showDcBus;
 
     const prevLoadVoltage = useRef(state.voltages.loadBus);
     const prevSource = useRef(state.components.staticSwitch.mode);
@@ -173,19 +176,49 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             drawDistortedWave(inputCtx, ih / 2, utilAmp, '#f59e0b', timeRef.current, true);
             drawMetrics(inputCtx, iw, ih, utilVoltage, s.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
 
-            // OUTPUT CANVAS
+            // OUTPUT OR DC BUS CANVAS
             const ow = outputCanvas.width = outputCanvas.parentElement?.clientWidth || 200;
             const oh = outputCanvas.height = outputCanvas.parentElement?.clientHeight || 100;
             drawGrid(outputCtx, ow, oh);
 
-            const outputIsClean = (s.components.staticSwitch.mode !== 'BYPASS') && (s.components.inverter.status === ComponentStatus.NORMAL);
-            const loadVoltage = s.voltages.loadBus;
-            const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
-            const outputTHD = loadVoltage > 50 ? (outputIsClean ? (s.controls?.nonLinearLoad ? 1.8 : 1.1) : inputTHD) : 0;
-            const outputColor = outputIsClean ? '#22c55e' : '#f59e0b'; // Green or Amber
+            if (showDcBusRef.current) {
+                const dcV = s.voltages.dcBus;
+                const hasCapFault = s.faults.dcLinkCapacitorFailure;
+                const rippleVpp = dcV > 10 ? (hasCapFault ? 100 : 2.5) : 0;
+                const dcYBase = oh * 0.48;
+                outputCtx.beginPath();
+                outputCtx.strokeStyle = hasCapFault ? '#ef4444' : '#eab308';
+                outputCtx.lineWidth = 2;
+                for (let x = 0; x < ow; x++) {
+                    const rippleAmp = dcV > 10 ? (hasCapFault ? (oh * 0.24) : 1.5) : 0;
+                    const y = dcYBase + (dcV > 10 ? Math.sin((x * 0.16) + timeRef.current * 2) * rippleAmp : oh * 0.35);
+                    if (x === 0) outputCtx.moveTo(x, y);
+                    else outputCtx.lineTo(x, y);
+                }
+                outputCtx.shadowBlur = 8;
+                outputCtx.shadowColor = hasCapFault ? '#ef4444' : '#eab308';
+                outputCtx.stroke();
+                outputCtx.shadowBlur = 0;
 
-            drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean, s.faults.dcLinkCapacitorFailure);
-            drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
+                outputCtx.fillStyle = hasCapFault ? '#f87171' : '#facc15';
+                outputCtx.font = 'bold 11px monospace';
+                outputCtx.textAlign = 'left';
+                outputCtx.fillText('DC LINK BUS', 8, 15);
+                outputCtx.textAlign = 'right';
+                outputCtx.fillStyle = '#cbd5e1';
+                outputCtx.fillText(`${dcV.toFixed(1)}V DC`, ow - 8, 15);
+                outputCtx.fillStyle = hasCapFault ? '#f87171' : '#4ade80';
+                outputCtx.fillText(`RIPPLE ${rippleVpp.toFixed(1)}Vpp`, ow - 8, 28);
+            } else {
+                const outputIsClean = (s.components.staticSwitch.mode !== 'BYPASS') && (s.components.inverter.status === ComponentStatus.NORMAL);
+                const loadVoltage = s.voltages.loadBus;
+                const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
+                const outputTHD = loadVoltage > 50 ? (outputIsClean ? (s.controls?.nonLinearLoad ? 1.8 : 1.1) : inputTHD) : 0;
+                const outputColor = outputIsClean ? '#22c55e' : '#f59e0b'; // Green or Amber
+
+                drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean, s.faults.dcLinkCapacitorFailure);
+                drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
+            }
 
             animationId = requestAnimationFrame(draw);
         };
@@ -202,7 +235,16 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
                         <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse shadow-[0_0_10px_lime]"></div>
                         <span className="text-[13px] text-slate-300 font-bold tracking-widest uppercase">Power Analyzer</span>
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono">500ms/div</div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setShowDcBus(d => !d)}
+                            className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${showDcBus ? 'bg-yellow-900/60 border-yellow-500 text-yellow-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'}`}
+                            title="Toggle Channel B between AC Output and DC Link Bus Ripple"
+                        >
+                            {showDcBus ? 'CH B: DC BUS' : 'CH B: AC OUT'}
+                        </button>
+                        <div className="text-[11px] text-slate-400 font-mono">500ms/div</div>
+                    </div>
                 </div>
                 <div className="text-[10px] text-slate-300 font-mono leading-tight uppercase hidden md:block">
                     * NOTE: Input grid supply may contain harmonics, ripples, and impurities &gt;5% THDi (Ref: IEEE 519 / IEC 61000-2-4). Topologically isolated to provide clean Class 1 VFI power to critical load.

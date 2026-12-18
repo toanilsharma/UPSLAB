@@ -64,22 +64,41 @@ export class UPSController {
         }
 
         // =====================================================================
-        // ROW 9: OVERLOAD (IEC Curve)
-        // Precondition: LOAD > rating for IEC curve
-        // Reaction: STS to bypass if possible
-        // New State: STATIC_BYPASS or FAULT_LOCKOUT
-        // Alarms: OVERLOAD, TRANSFER TO BYPASS
+        // ROW 9: OVERLOAD (IEC 62040-3 Inverse-Time Curve)
+        // 105-125%: 30s countdown | 125-150%: 10s countdown | >150%: Instant trip
         // =====================================================================
         const loadPct = comps.inverter.loadPct;
-        if (STS_INV && loadPct > 110) {
-            nextState.alarms.push('OVERLOAD');
-            if (BYPASS_OK) {
-                nextState.components.staticSwitch.mode = 'BYPASS';
-                nextState.upsMode = UPSMode.STATIC_BYPASS;
-                nextState.alarms.push('TRANSFER TO BYPASS');
+        if (STS_INV && loadPct > 105) {
+            const maxOverloadSec = loadPct > 150 ? 0 : loadPct > 125 ? 10 : 30;
+            if (nextState.overloadTimer === undefined) {
+                nextState.overloadTimer = maxOverloadSec;
             } else {
-                nextState.upsMode = UPSMode.FAULT_LOCKOUT;
+                nextState.overloadTimer = Math.max(0, Math.min(nextState.overloadTimer, maxOverloadSec) - 0.2);
             }
+
+            if (nextState.overloadTimer <= 0) {
+                nextState.alarms.push('OVERLOAD TRIP -> TRANSFER TO BYPASS');
+                nextState.overloadTimer = undefined;
+                if (BYPASS_OK) {
+                    nextState.components.staticSwitch.mode = 'BYPASS';
+                    nextState.upsMode = UPSMode.STATIC_BYPASS;
+                } else {
+                    nextState.components.inverter.status = ComponentStatus.FAULT;
+                    nextState.upsMode = UPSMode.FAULT_LOCKOUT;
+                }
+            } else {
+                nextState.alarms.push(`OVERLOAD (${loadPct.toFixed(0)}% · TRIP IN ${nextState.overloadTimer.toFixed(0)}s)`);
+            }
+        } else {
+            nextState.overloadTimer = undefined;
+        }
+
+        // =====================================================================
+        // IEEE 1188 BATTERY LOW-VOLTAGE DISCONNECT (LVD @ 155V / 0% SoC)
+        // =====================================================================
+        if (b.QF1 && (BATTERY_SOC <= 0 || (nextState.battery.current < -0.5 && nextState.battery.voltage <= 155))) {
+            nextState.breakers = { ...b, [BreakerId.QF1]: false };
+            nextState.alarms.push('BATTERY LVD TRIPPED (155V CUTOFF)');
         }
 
         // =====================================================================

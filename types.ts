@@ -123,6 +123,7 @@ export interface SimulationState {
 
   // New Controller State
   upsMode: UPSMode;
+  overloadTimer?: number; // IEC 62040-3 inverse-time overload countdown (s)
 }
 
 export interface ProcedureStep {

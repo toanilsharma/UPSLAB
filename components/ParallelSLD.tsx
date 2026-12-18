@@ -1,13 +1,16 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ParallelBreakerId, ComponentStatus, ParallelSimulationState } from '../parallel_types';
 import { BatteryUnit } from './BatteryUnit';
+import { ComponentTooltip, TOOLTIP_CONTENT } from './ComponentTooltip';
 
 interface SLDProps {
     state: ParallelSimulationState;
     onBreakerToggle: (id: ParallelBreakerId) => void;
     onComponentClick: (type: string) => void;
+    blockedBreakerId?: string | null;
+    highlightTarget?: string | null;
 }
 
 // ============================================================================
@@ -153,21 +156,25 @@ const Node = ({ x, y }: { x: number, y: number }) => (
 );
 
 // Circuit Breaker - CLEAN, NO BLUR
-const Breaker = ({ id, x, y, isOpen, onClick, label, vertical = false, labelLeft = false, isEnergized = false }: any) => {
+const Breaker = ({ id, x, y, isOpen, onClick, onHover, onLeave, label, vertical = false, labelLeft = false, isEnergized = false, isBlocked = false, isHighlighted = false }: any) => {
     const closedColor = '#22c55e';  // Green when closed
     const openColor = '#ef4444';    // Red when open
     const bodyColor = isOpen ? openColor : closedColor;
 
-    const toolTipYRect = y < 80 ? 35 : -55;
-    const toolTipYText = y < 80 ? 49 : -41;
-
     return (
-        <g transform={`translate(${x}, ${y})`} className="cursor-pointer group" onClick={onClick}>
-            {/* Custom Instant Tooltip */}
-            <g className="opacity-0 group-hover:opacity-100 transition-opacity duration-75 pointer-events-none drop-shadow-lg" style={{ zIndex: 50 }}>
-                <rect x={-65} y={toolTipYRect} width={130} height={20} rx="4" fill="#1e293b" stroke="#e2e8f0" strokeWidth="1" />
-                <text x={0} y={toolTipYText} textAnchor="middle" className="fill-white text-[11px] font-bold tracking-wider">CLICK TO OPERATE</text>
-            </g>
+        <g
+            transform={`translate(${x}, ${y})`}
+            className="cursor-pointer group"
+            onClick={onClick}
+            onMouseEnter={(e) => onHover?.(id, e)}
+            onMouseLeave={onLeave}
+        >
+            <motion.g
+                animate={isBlocked ? { x: [0, -5, 5, -4, 4, 0] } : { x: 0 }}
+                transition={{ duration: 0.35 }}
+            >
+            {isBlocked && <circle cx={0} cy={0} r={22} fill="none" stroke="#ef4444" strokeWidth="2.5" className="animate-ping" />}
+            {isHighlighted && !isBlocked && <circle cx={0} cy={0} r={24} fill="none" stroke="#22d3ee" strokeWidth="2" strokeDasharray="5,3" className="animate-pulse" />}
 
             {/* Hitbox */}
             <rect x="-30" y="-30" width={60} height={60} fill="transparent" />
@@ -215,12 +222,13 @@ const Breaker = ({ id, x, y, isOpen, onClick, label, vertical = false, labelLeft
                 cx={12} cy={-12} r={4}
                 fill={isOpen ? openColor : (isEnergized ? closedColor : "#64748b")}
             />
+            </motion.g>
         </g>
     );
 };
 
 // Component Box - CLEAN design
-const ComponentBox = ({ x, y, w, h, label, status, onClick, children, type, timer }: any) => {
+const ComponentBox = ({ x, y, w, h, label, status, onClick, onHover, onLeave, children, type, timer, isHighlighted = false }: any) => {
     let borderColor = '#3b82f6';  // Blue default
     if (status === ComponentStatus.OFF) borderColor = '#475569';
     if (status === ComponentStatus.FAULT) borderColor = '#ef4444';
@@ -228,7 +236,14 @@ const ComponentBox = ({ x, y, w, h, label, status, onClick, children, type, time
     if (status === ComponentStatus.STARTING) borderColor = '#f59e0b';
 
     return (
-        <g transform={`translate(${x}, ${y})`} onClick={() => onClick(type)} className="cursor-pointer group">
+        <g
+            transform={`translate(${x}, ${y})`}
+            onClick={() => onClick(type)}
+            onMouseEnter={(e) => onHover?.(type, e)}
+            onMouseLeave={onLeave}
+            className="cursor-pointer group"
+        >
+            {isHighlighted && <rect x={-5} y={-5} width={w + 10} height={h + 10} rx="6" fill="none" stroke="#22d3ee" strokeWidth="2" strokeDasharray="5,3" className="animate-pulse" />}
             <rect
                 width={w} height={h} rx="4"
                 fill="#0f172a"
@@ -393,14 +408,60 @@ const LoadSymbol = ({ x, y, label, isEnergized, loadKW, onClick }: any) => {
 // MAIN COMPONENT
 // ============================================================================
 
-export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentClick }) => {
+export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentClick, blockedBreakerId, highlightTarget }) => {
     const { breakers, voltages, modules } = state;
-    const loadAmps = state.currents.totalOutput;
-    const load1kW = (breakers[ParallelBreakerId.Load1] && voltages.loadBus > 50) ? 60 : 0;
-    const load2kW = (breakers[ParallelBreakerId.Load2] && voltages.loadBus > 50) ? 40 : 0;
+    const [showHints, setShowHints] = useState(true);
+    const [showThermal, setShowThermal] = useState(false);
+    const [zoom, setZoom] = useState(1);
+    const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+    const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+    const mapTooltipKey = (id: string) => {
+        if (id.startsWith('Q1')) return 'Q1';
+        if (id.startsWith('Q2')) return 'Q2';
+        if (id.startsWith('Q3')) return 'Q3';
+        if (id.startsWith('Q4')) return 'Q4';
+        if (id.startsWith('QF1')) return 'QF1';
+        if (id.includes('rectifier')) return 'rectifier';
+        if (id.includes('inverter')) return 'inverter';
+        if (id.includes('staticSwitch')) return 'staticSwitch';
+        if (id.includes('battery')) return 'battery';
+        return id;
+    };
+
+    const handleHover = (id: string, e: React.MouseEvent) => {
+        if (!showHints) return;
+        setHoveredKey(mapTooltipKey(id));
+        setTooltipPos({ x: e.clientX, y: e.clientY });
+    };
+    const handleLeave = () => setHoveredKey(null);
+    const getThermalColor = (temp: number) => temp >= 75 ? '#ef4444' : temp >= 50 ? '#f59e0b' : '#22d3ee';
+
+    const loadScale = (state.controls?.loadScalePct ?? 100) / 100;
+    const load1kW = (breakers[ParallelBreakerId.Load1] && voltages.loadBus > 50) ? 60 * loadScale : 0;
+    const load2kW = (breakers[ParallelBreakerId.Load2] && voltages.loadBus > 50) ? 40 * loadScale : 0;
 
     return (
         <div className="w-full h-full bg-slate-950 rounded-lg overflow-hidden relative select-none">
+            {showHints && hoveredKey && TOOLTIP_CONTENT[hoveredKey] && (
+                <ComponentTooltip content={TOOLTIP_CONTENT[hoveredKey]} position={tooltipPos} visible={true} />
+            )}
+            <div className="absolute top-2.5 right-3 z-20 flex items-center gap-1.5">
+                <button
+                    onClick={() => setShowThermal(t => !t)}
+                    className={`px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${showThermal ? 'bg-orange-950/90 border-orange-500/60 text-orange-300' : 'bg-slate-900/80 border-slate-700 text-slate-500'}`}
+                    title="Toggle SLD Thermal Heat-Map Overlay"
+                >
+                    🌡️ THERMAL {showThermal ? 'ON' : 'OFF'}
+                </button>
+                <button
+                    onClick={() => setShowHints(h => !h)}
+                    className={`px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${showHints ? 'bg-cyan-950/90 border-cyan-500/50 text-cyan-300' : 'bg-slate-900/80 border-slate-700 text-slate-500'}`}
+                    title="Toggle Hover Engineering Tooltips"
+                >
+                    💡 HINTS {showHints ? 'ON' : 'OFF'}
+                </button>
+            </div>
             {/* Clean grid background */}
             <div className="absolute inset-0 pointer-events-none"
                 style={{
@@ -410,8 +471,17 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                 }}
             />
 
+            {/* Zoom / Fit Controls (Bottom Right) */}
+            <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded px-1.5 py-1 text-[10px] font-mono">
+                <button onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} className="px-1.5 py-0.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded" title="Zoom Out">-</button>
+                <button onClick={() => setZoom(1)} className="px-1.5 py-0.5 text-cyan-400 hover:text-white hover:bg-slate-800 rounded font-bold" title="Fit to Screen">
+                    {zoom === 1 ? 'FIT' : `${Math.round(zoom * 100)}%`}
+                </button>
+                <button onClick={() => setZoom(z => Math.min(1.5, +(z + 0.1).toFixed(2)))} className="px-1.5 py-0.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded" title="Zoom In">+</button>
+            </div>
+
             {/* Increased ViewBox Height to prevent bottom clipping after spacing adjustments */}
-            <svg viewBox="0 0 900 525" className="w-full h-full min-w-[900px]">
+            <svg viewBox="0 0 900 525" className="w-full h-full min-w-[900px] transition-transform duration-200" style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}>
 
                 {/* Drawing title block */}
                 <g transform="translate(10, 14)">
@@ -440,9 +510,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} />
                     <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} />
 
-                    <Breaker id={ParallelBreakerId.Q2_1} x={220} y={52} label="Q2-1" isOpen={!breakers[ParallelBreakerId.Q2_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_1)} />
+                    <Breaker id={ParallelBreakerId.Q2_1} x={220} y={52} label="Q2-1" isOpen={!breakers[ParallelBreakerId.Q2_1]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q2_1} isHighlighted={highlightTarget === 'Q2_1'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_1)} />
                     <AmpRating x={220} y={78} rating="400A" />
-                    <Breaker id={ParallelBreakerId.Q1_1} x={140} y={112} label="Q1-1" isOpen={!breakers[ParallelBreakerId.Q1_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_1)} />
+                    <Breaker id={ParallelBreakerId.Q1_1} x={140} y={112} label="Q1-1" isOpen={!breakers[ParallelBreakerId.Q1_1]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q1_1} isHighlighted={highlightTarget === 'Q1_1'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_1)} />
                     <AmpRating x={140} y={138} rating="125A" />
 
                     {/* MAIN PATH (y=112) */}
@@ -452,9 +522,14 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
 
                     {/* RECTIFIER */}
-                    <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module1.rectifier" status={modules.module1.rectifier.status} timer={modules.module1.rectifier.startTimer} onClick={onComponentClick}>
+                    <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module1.rectifier" status={modules.module1.rectifier.status} timer={modules.module1.rectifier.startTimer} isHighlighted={highlightTarget === 'module1.rectifier'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <DiodeBridge size={24} color={modules.module1.rectifier.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
+                    {showThermal && (
+                        <text x="255" y="150" textAnchor="middle" fill={getThermalColor(modules.module1.rectifier.temperature)} className="text-[9px] font-mono font-bold pointer-events-none">
+                            {modules.module1.rectifier.temperature.toFixed(0)}°C
+                        </text>
+                    )}
 
                     {/* DC Bus */}
                     <PowerLine d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" thick />
@@ -472,7 +547,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                                 <PowerLine d="M370,112 L370,131" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" />
                                 <FlowIndicator d="M370,112 L370,131" energized={battFlowActive} reverse={isDischarging} />
                                 
-                                <Breaker id={ParallelBreakerId.QF1_1} x={370} y={155} label="QF1-1" vertical labelLeft isOpen={!breakers[ParallelBreakerId.QF1_1]} isEnergized={modules.module1.dcBusVoltage > 50} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_1)} />
+                                <Breaker id={ParallelBreakerId.QF1_1} x={370} y={155} label="QF1-1" vertical labelLeft isOpen={!breakers[ParallelBreakerId.QF1_1]} isEnergized={modules.module1.dcBusVoltage > 50} isBlocked={blockedBreakerId === ParallelBreakerId.QF1_1} isHighlighted={highlightTarget === 'QF1_1'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_1)} />
                                 <AmpRating x={332} y={173} rating="400A" />
 
                                 <PowerLine d="M370,179 L370,185" energized={modules.module1.dcBusVoltage > 50 || modules.module1.battery.voltage > 10} voltageLevel="225DC" />
@@ -485,9 +560,14 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     {/* INVERTER */}
                     <PowerLine d="M370,112 L420,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" />
                     <FlowIndicator d="M370,112 L420,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
-                    <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module1.inverter" status={modules.module1.inverter.status} timer={modules.module1.inverter.startTimer} onClick={onComponentClick}>
+                    <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module1.inverter" status={modules.module1.inverter.status} timer={modules.module1.inverter.startTimer} isHighlighted={highlightTarget === 'module1.inverter'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
+                    {showThermal && (
+                        <text x="412" y="150" textAnchor="end" fill={getThermalColor(modules.module1.inverter.temperature)} className="text-[9px] font-mono font-bold pointer-events-none">
+                            {modules.module1.inverter.temperature.toFixed(0)}°C
+                        </text>
+                    )}
 
                     {/* Load % display */}
                     <g transform="translate(450, 145)">
@@ -508,7 +588,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <Node x={500} y={112} />
 
                     {/* STS */}
-                    <ComponentBox x={500} y={55} w={50} h={90} label="STS" type="module1.staticSwitch" status={modules.module1.staticSwitch.isIsolated ? ComponentStatus.ALARM : ComponentStatus.NORMAL} onClick={onComponentClick}>
+                    <ComponentBox x={500} y={55} w={50} h={90} label="STS" type="module1.staticSwitch" status={modules.module1.staticSwitch.isIsolated ? ComponentStatus.ALARM : ComponentStatus.NORMAL} isHighlighted={highlightTarget === 'module1.staticSwitch'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <StaticSwitchInternal
                             mode={modules.module1.staticSwitch.mode}
                             inFlowing={modules.module1.staticSwitch.mode === 'INVERTER' && modules.module1.inverter.status === ComponentStatus.NORMAL && !modules.module1.staticSwitch.isIsolated}
@@ -523,7 +603,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <PowerLine d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} thick />
                     <FlowIndicator d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} />
 
-                    <Breaker id={ParallelBreakerId.Q4_1} x={600} y={112} label="Q4-1" isOpen={!breakers[ParallelBreakerId.Q4_1]} isEnergized={modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_1)} />
+                    <Breaker id={ParallelBreakerId.Q4_1} x={600} y={112} label="Q4-1" isOpen={!breakers[ParallelBreakerId.Q4_1]} isEnergized={modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_1} isHighlighted={highlightTarget === 'Q4_1'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_1)} />
                     <AmpRating x={600} y={138} rating="400A" />
 
                     {/* Q4 to bus - aligns flush with Load Bus at y=140 */}
@@ -538,7 +618,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} />
 
                     <Node x={135} y={52} />
-                    <Breaker id={ParallelBreakerId.Q3_1} x={330} y={35} label="Q3-1" isOpen={!breakers[ParallelBreakerId.Q3_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_1)} />
+                    <Breaker id={ParallelBreakerId.Q3_1} x={330} y={35} label="Q3-1" isOpen={!breakers[ParallelBreakerId.Q3_1]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_1} isHighlighted={highlightTarget === 'Q3_1'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_1)} />
                     <AmpRating x={374} y={27} rating="400A" />
                 </g>
 
@@ -571,9 +651,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} />
                     <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} />
 
-                    <Breaker id={ParallelBreakerId.Q2_2} x={220} y={52} label="Q2-2" isOpen={!breakers[ParallelBreakerId.Q2_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_2)} />
+                    <Breaker id={ParallelBreakerId.Q2_2} x={220} y={52} label="Q2-2" isOpen={!breakers[ParallelBreakerId.Q2_2]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q2_2} isHighlighted={highlightTarget === 'Q2_2'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_2)} />
                     <AmpRating x={220} y={78} rating="400A" />
-                    <Breaker id={ParallelBreakerId.Q1_2} x={140} y={112} label="Q1-2" isOpen={!breakers[ParallelBreakerId.Q1_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_2)} />
+                    <Breaker id={ParallelBreakerId.Q1_2} x={140} y={112} label="Q1-2" isOpen={!breakers[ParallelBreakerId.Q1_2]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q1_2} isHighlighted={highlightTarget === 'Q1_2'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_2)} />
                     <AmpRating x={140} y={138} rating="125A" />
 
                     {/* MAIN PATH */}
@@ -583,9 +663,14 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
 
                     {/* RECTIFIER */}
-                    <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module2.rectifier" status={modules.module2.rectifier.status} timer={modules.module2.rectifier.startTimer} onClick={onComponentClick}>
+                    <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module2.rectifier" status={modules.module2.rectifier.status} timer={modules.module2.rectifier.startTimer} isHighlighted={highlightTarget === 'module2.rectifier'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <DiodeBridge size={24} color={modules.module2.rectifier.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
+                    {showThermal && (
+                        <text x="255" y="150" textAnchor="middle" fill={getThermalColor(modules.module2.rectifier.temperature)} className="text-[9px] font-mono font-bold pointer-events-none">
+                            {modules.module2.rectifier.temperature.toFixed(0)}°C
+                        </text>
+                    )}
 
                     {/* DC Bus */}
                     <PowerLine d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" thick />
@@ -603,7 +688,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                                 <PowerLine d="M370,112 L370,131" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" />
                                 <FlowIndicator d="M370,112 L370,131" energized={battFlowActive} reverse={isDischarging} />
                                 
-                                <Breaker id={ParallelBreakerId.QF1_2} x={370} y={155} label="QF1-2" vertical labelLeft isOpen={!breakers[ParallelBreakerId.QF1_2]} isEnergized={modules.module2.dcBusVoltage > 50} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_2)} />
+                                <Breaker id={ParallelBreakerId.QF1_2} x={370} y={155} label="QF1-2" vertical labelLeft isOpen={!breakers[ParallelBreakerId.QF1_2]} isEnergized={modules.module2.dcBusVoltage > 50} isBlocked={blockedBreakerId === ParallelBreakerId.QF1_2} isHighlighted={highlightTarget === 'QF1_2'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_2)} />
                                 <AmpRating x={332} y={173} rating="400A" />
 
                                 <PowerLine d="M370,179 L370,185" energized={modules.module2.dcBusVoltage > 50 || modules.module2.battery.voltage > 10} voltageLevel="225DC" />
@@ -616,9 +701,14 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     {/* INVERTER */}
                     <PowerLine d="M370,112 L420,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" />
                     <FlowIndicator d="M370,112 L420,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
-                    <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module2.inverter" status={modules.module2.inverter.status} timer={modules.module2.inverter.startTimer} onClick={onComponentClick}>
+                    <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module2.inverter" status={modules.module2.inverter.status} timer={modules.module2.inverter.startTimer} isHighlighted={highlightTarget === 'module2.inverter'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
+                    {showThermal && (
+                        <text x="412" y="150" textAnchor="end" fill={getThermalColor(modules.module2.inverter.temperature)} className="text-[9px] font-mono font-bold pointer-events-none">
+                            {modules.module2.inverter.temperature.toFixed(0)}°C
+                        </text>
+                    )}
 
                     {/* Load % display */}
                     <g transform="translate(450, 145)">
@@ -639,7 +729,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <Node x={500} y={112} />
 
                     {/* STS */}
-                    <ComponentBox x={500} y={55} w={50} h={90} label="STS" type="module2.staticSwitch" status={modules.module2.staticSwitch.isIsolated ? ComponentStatus.ALARM : ComponentStatus.NORMAL} onClick={onComponentClick}>
+                    <ComponentBox x={500} y={55} w={50} h={90} label="STS" type="module2.staticSwitch" status={modules.module2.staticSwitch.isIsolated ? ComponentStatus.ALARM : ComponentStatus.NORMAL} isHighlighted={highlightTarget === 'module2.staticSwitch'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <StaticSwitchInternal
                             mode={modules.module2.staticSwitch.mode}
                             inFlowing={modules.module2.staticSwitch.mode === 'INVERTER' && modules.module2.inverter.status === ComponentStatus.NORMAL && !modules.module2.staticSwitch.isIsolated}
@@ -654,7 +744,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <PowerLine d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} thick />
                     <FlowIndicator d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} />
 
-                    <Breaker id={ParallelBreakerId.Q4_2} x={600} y={112} label="Q4-2" isOpen={!breakers[ParallelBreakerId.Q4_2]} isEnergized={modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_2)} />
+                    <Breaker id={ParallelBreakerId.Q4_2} x={600} y={112} label="Q4-2" isOpen={!breakers[ParallelBreakerId.Q4_2]} isEnergized={modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_2} isHighlighted={highlightTarget === 'Q4_2'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_2)} />
                     <AmpRating x={600} y={138} rating="400A" />
 
                     {/* Q4 to bus */}
@@ -669,7 +759,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} />
 
                     <Node x={135} y={52} />
-                    <Breaker id={ParallelBreakerId.Q3_2} x={330} y={35} label="Q3-2" isOpen={!breakers[ParallelBreakerId.Q3_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_2)} />
+                    <Breaker id={ParallelBreakerId.Q3_2} x={330} y={35} label="Q3-2" isOpen={!breakers[ParallelBreakerId.Q3_2]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_2} isHighlighted={highlightTarget === 'Q3_2'} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_2)} />
                     <AmpRating x={374} y={27} rating="400A" />
                 </g>
 

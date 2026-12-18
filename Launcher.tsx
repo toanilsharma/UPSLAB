@@ -1,8 +1,9 @@
 
-import React, { useState, useEffect, useRef } from 'react';
-import App from './App';
-import ParallelApp from './ParallelApp';
+import React, { useState, useEffect, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+
+const App = React.lazy(() => import('./App'));
+const ParallelApp = React.lazy(() => import('./ParallelApp'));
 
 // --- VISUAL & UI COMPONENTS ---
 
@@ -109,8 +110,20 @@ const Launcher = () => {
         );
     }
 
-    if (mode === 'SINGLE') return <App onReturnToMenu={() => setMode('SELECT')} />;
-    if (mode === 'PARALLEL') return <ParallelApp onReturnToMenu={() => setMode('SELECT')} />;
+    if (mode === 'SINGLE') {
+        return (
+            <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-cyan-400 font-mono text-sm">LOADING SINGLE MODULE SIMULATOR...</div>}>
+                <App onReturnToMenu={() => setMode('SELECT')} />
+            </Suspense>
+        );
+    }
+    if (mode === 'PARALLEL') {
+        return (
+            <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-cyan-400 font-mono text-sm">LOADING PARALLEL SYSTEM SIMULATOR...</div>}>
+                <ParallelApp onReturnToMenu={() => setMode('SELECT')} />
+            </Suspense>
+        );
+    }
 
     return (
         <div className="h-screen w-screen bg-[#020617] text-slate-200 font-sans overflow-hidden selection:bg-cyan-500/30 flex flex-col">

@@ -265,10 +265,20 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     // ------------------------------------------------
 
     // --- LOAD CALCULATION & SHARING ---
-    const load1kW = s.breakers[ParallelBreakerId.Load1] ? 60 : 0;
-    const load2kW = s.breakers[ParallelBreakerId.Load2] ? 40 : 0;
+    const loadScale = (s.controls?.loadScalePct ?? 100) / 100;
+    const load1kW = s.breakers[ParallelBreakerId.Load1] ? 60 * loadScale : 0;
+    const load2kW = s.breakers[ParallelBreakerId.Load2] ? 40 * loadScale : 0;
     const totalLoadkW = load1kW + load2kW;
     s.loadKW = totalLoadkW; // Update system load KW
+
+    // Genset source dynamics
+    if (s.controls?.gensetMode && s.voltages.utilityInput > 0 && !s.faults.mainsFailure) {
+        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35;
+        s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
+        s.voltages.bypassInput = s.voltages.utilityInput;
+    } else if (!s.controls?.gensetMode && !s.faults.mainsFailure && s.voltages.utilityInput > 400) {
+        s.frequencies.utility = 50.0;
+    }
 
     // Correct 3-phase current formula: I = P / (sqrt(3) * V * PF)
     const totalLoadAmps = (totalLoadkW * 1000) / (1.732 * 110 * 0.9);
@@ -306,8 +316,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const m1OnBypass = s.modules.module1.staticSwitch.mode === 'BYPASS' && !s.modules.module1.staticSwitch.isIsolated;
     const m2OnBypass = s.modules.module2.staticSwitch.mode === 'BYPASS' && !s.modules.module2.staticSwitch.isIsolated;
 
-    // Assume Load 1 is non-linear
-    const isLoadNonLinear = s.breakers[ParallelBreakerId.Load1];
+    // Load linear vs non-linear
+    const isLoadNonLinear = s.controls?.nonLinearLoad ?? s.breakers[ParallelBreakerId.Load1];
 
     // --- 2. MODULE 1 PROCESSING ---
     s.modules.module1 = processModule(

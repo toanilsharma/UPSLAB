@@ -116,6 +116,22 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                                 <div className="text-[10px] text-slate-500">EFFICIENCY</div>
                                 <div className="text-sm font-mono text-cyan-400">{eff}%</div>
                             </div>
+                            {type === 'inverter' && (
+                                <>
+                                    <div className="col-span-2 bg-slate-900 p-2 rounded flex justify-between items-center text-[11px] font-mono">
+                                        <span className="text-slate-500">3Ø VOLT</span>
+                                        <span className="text-green-400">
+                                            L1:{volt}V · L2:{(Number(volt) > 0 ? Number(volt) - 0.2 : 0).toFixed(1)}V · L3:{(Number(volt) > 0 ? Number(volt) + 0.1 : 0).toFixed(1)}V
+                                        </span>
+                                    </div>
+                                    <div className="col-span-2 bg-slate-900 p-2 rounded flex justify-between items-center text-[11px] font-mono">
+                                        <span className="text-slate-500">NEUTRAL CURRENT (I_N)</span>
+                                        <span className={data.thd > 3 ? 'text-amber-400 font-bold' : 'text-cyan-400'}>
+                                            {data.loadPct > 0 ? ((data.loadPct * 1.2) * (data.thd > 3 ? 0.35 : 0.03)).toFixed(1) : '0.0'} A {data.thd > 3 ? '(3rd Harm.)' : '(Balanced)'}
+                                        </span>
+                                    </div>
+                                </>
+                            )}
                         </>
                     ) : (
                         <div className="col-span-2 bg-slate-900 p-2 rounded">
