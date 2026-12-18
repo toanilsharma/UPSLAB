@@ -13,6 +13,10 @@ import { ParallelSimulationState, ParallelBreakerId, ParallelProcedure, Componen
 import { MobileNav, MobileTab } from './components/MobileNav';
 import { MobileHUD } from './components/MobileHUD';
 import { Dashboard } from './components/Dashboard'; // Using base dashboard for mobile metrics
+import { QuickReferenceCard } from './components/QuickReferenceCard';
+import { AchievementPanel, AchievementToast } from './components/AchievementPanel';
+import { audioService } from './services/audioService';
+import { achievementService, Achievement } from './services/achievementService';
 
 interface ParallelAppProps {
     onReturnToMenu?: () => void;
@@ -31,7 +35,13 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [autoMode, setAutoMode] = useState(true); // UPS Auto Mode - auto-recovery
     const [showFaultPanel, setShowFaultPanel] = useState(false);
+    const [showQuickRef, setShowQuickRef] = useState(false);
+    const [showAchievements, setShowAchievements] = useState(false);
+    const [newAchievement, setNewAchievement] = useState<Achievement | null>(null);
+    const [procedureStartTime, setProcedureStartTime] = useState<number>(0);
     const [activeTab, setActiveTab] = useState<'LOGS' | 'SYNC'>('LOGS');
+    const [bottomCollapsed, setBottomCollapsed] = useState(false);
+    const [alarmsAcked, setAlarmsAcked] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
     const [mobileTab, setMobileTab] = useState<MobileTab>('SLD');
     const logContainerRef = useRef<HTMLDivElement>(null);
@@ -282,12 +292,14 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
         const newState = !currentState;
         const check = checkParallelInterlock('BREAKER', id, newState, state);
         if (!check.allowed) {
+            audioService.play('error');
             setNotification({ msg: check.reason || 'Blocked', type: 'error' });
             addLog(`Interlock blocked ${id}: ${check.reason}`, 'ERROR');
             setTimeout(() => setNotification(null), 3000);
             if (activeProcedure) setMistakes(m => m + 1);
             return;
         }
+        audioService.play(newState ? 'breaker_close' : 'breaker_open');
         addLog(`Operator ${newState ? 'CLOSED' : 'OPENED'} Breaker ${id}`, 'ACTION');
         setState(prev => {
             const nextState = { ...prev, breakers: { ...prev.breakers, [bid]: newState } };
@@ -300,6 +312,12 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
         const [mod, comp] = selectedComp.split('.');
         if (!mod || !comp) return;
 
+        if (action === 'START') audioService.play('component_start');
+        else if (action === 'STOP') audioService.play('component_stop');
+        else if (action === 'TO_BYPASS' || action === 'TO_INVERTER') audioService.play('static_switch');
+        else audioService.play('button_click');
+
+        achievementService.onComponentInspected(comp);
         addLog(`Command Sent to ${selectedComp.toUpperCase()}: ${action}`, 'ACTION');
 
         setState(prev => {
@@ -369,14 +387,29 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
             setProcedureCompleted(false);
             setFailReason(null);
             setMistakes(0);
+            setProcedureStartTime(Date.now());
             setState(proc.initialState as ParallelSimulationState);
         }
     };
 
     const nextStep = () => {
         if (!activeProcedure) return;
-        if (stepIndex < activeProcedure.steps.length - 1) setStepIndex(stepIndex + 1);
-        else setProcedureCompleted(true);
+        if (stepIndex < activeProcedure.steps.length - 1) {
+            audioService.play('success');
+            setStepIndex(stepIndex + 1);
+        } else {
+            const timeElapsed = (Date.now() - procedureStartTime) / 1000;
+            audioService.play('success');
+            setProcedureCompleted(true);
+            const newAchievements = achievementService.onProcedureComplete(
+                activeProcedure.id,
+                mistakes,
+                timeElapsed
+            );
+            if (newAchievements.length > 0) {
+                setNewAchievement(newAchievements[0]);
+            }
+        }
     };
 
     const getSelectedData = () => {
@@ -422,23 +455,37 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                     {notification.msg}
                 </div>
             )}
+
+            <AchievementPanel
+                visible={showAchievements}
+                onClose={() => setShowAchievements(false)}
+            />
+            <AchievementToast
+                achievement={newAchievement}
+                onDismiss={() => setNewAchievement(null)}
+            />
+            <QuickReferenceCard
+                visible={showQuickRef}
+                onClose={() => setShowQuickRef(false)}
+                state={state}
+            />
             <div className="flex-1 flex flex-col p-0 h-full min-h-0 min-w-0 relative">
                 {/* TOP BAR - HIDDEN ON MOBILE */}
                 {!isMobile && (
-                    <div className="flex-none flex justify-between items-center bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border-b-2 border-cyan-500/30 shadow-lg z-10 px-4 py-1 h-14 relative">
+                    <div className="flex-none flex justify-between items-center bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border-b-2 border-cyan-500/30 shadow-lg z-10 px-3 py-1 h-14 relative">
                         {/* Subtle animated glow effect */}
                         <div className="absolute inset-0 bg-gradient-to-r from-transparent via-cyan-500/5 to-transparent opacity-50"></div>
-                        <div className="flex flex-col justify-center cursor-pointer group relative z-10 flex-shrink-0 min-w-max" onClick={onReturnToMenu}>
-                            <h1 className="text-lg font-black italic pl-4 pr-1 text-white tracking-tighter leading-none group-hover:text-cyan-400 transition-colors">SafeOps <span className="text-cyan-400">UPS</span> <span className="text-sm font-normal text-slate-400">PARALLEL</span></h1>
-                            <div className="text-[10px] text-cyan-400/80 font-mono tracking-wider mt-0.5 pl-4 uppercase">IEC 62040-3 VFI-SS-111 & IEEE 3006.7 Compliant Scheme</div>
-                            <div className={`text-[11px] pl-4 font-mono tracking-wide mt-0.5 ${state.systemMode === ParallelSystemMode.ONLINE_PARALLEL ? 'text-green-400' : state.systemMode === ParallelSystemMode.BATTERY_PARALLEL ? 'text-orange-400 animate-pulse' : state.systemMode === ParallelSystemMode.DEGRADED_REDUNDANCY ? 'text-yellow-400' : state.systemMode === ParallelSystemMode.EMERGENCY_SHUTDOWN ? 'text-red-500 animate-pulse' : 'text-cyan-300/70'}`}>
+                        <div className="flex flex-col justify-center cursor-pointer group relative z-10 flex-shrink-0" onClick={onReturnToMenu}>
+                            <h1 className="text-base font-black italic pl-2 pr-1 text-white tracking-tighter leading-none group-hover:text-cyan-400 transition-colors">SafeOps <span className="text-cyan-400">UPS</span> <span className="text-xs font-normal text-slate-400">PARALLEL</span></h1>
+                            <div className="text-[9px] text-cyan-400/80 font-mono tracking-wider mt-0.5 pl-2 uppercase">IEC 62040-3 VFI-SS-111</div>
+                            <div className={`text-[10px] pl-2 font-mono tracking-wide mt-0.5 ${state.systemMode === ParallelSystemMode.ONLINE_PARALLEL ? 'text-green-400' : state.systemMode === ParallelSystemMode.BATTERY_PARALLEL ? 'text-orange-400 animate-pulse' : state.systemMode === ParallelSystemMode.DEGRADED_REDUNDANCY ? 'text-yellow-400' : state.systemMode === ParallelSystemMode.EMERGENCY_SHUTDOWN ? 'text-red-500 animate-pulse' : 'text-cyan-300/70'}`}>
                                 {state.systemMode.replace(/_/g, ' ')} {state.redundancyOK ? '✓' : '⚠'}
                             </div>
                         </div>
-                        <div className="h-full flex-1 mx-4 min-w-0 overflow-x-auto scrollbar-none">
+                        <div className="h-full flex-1 mx-2 min-w-0 overflow-x-auto scrollbar-none">
                             <ParallelDashboard state={state} />
                         </div>
-                        <div className="flex items-center gap-2 relative z-10 flex-shrink-0">
+                        <div className="flex items-center gap-1.5 relative z-10 flex-shrink-0">
                             <button onClick={onReturnToMenu} className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-500/50 rounded text-xs font-bold text-white transition-all shadow-md" title="Return to Home Screen">
                                 🏠 <span className="hidden sm:inline">HOME</span>
                             </button>
@@ -448,6 +495,9 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                             <button onClick={() => setAutoMode(!autoMode)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${autoMode ? 'bg-emerald-700 border-emerald-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title={autoMode ? 'Auto-recovery ON' : 'Manual Mode'}>
                                 ⚡ <span className="hidden sm:inline">{autoMode ? 'AUTO' : 'MANUAL'}</span>
                             </button>
+                            <button onClick={() => setShowQuickRef(!showQuickRef)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${showQuickRef ? 'bg-cyan-700 border-cyan-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title="Quick Reference Card - IEC/IEEE Thresholds">
+                                📋 <span className="hidden sm:inline">REF</span>
+                            </button>
                             <button onClick={() => setShowFaultPanel(!showFaultPanel)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${showFaultPanel ? 'bg-red-700 border-red-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title="Fault Injection Panel">
                                 🎓 <span className="hidden sm:inline">FAULTS</span>
                             </button>
@@ -455,6 +505,29 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 🛑 <span className="hidden sm:inline">EPO</span>
                             </button>
                         </div>
+                    </div>
+                )}
+
+                {/* ISA-18.2 TOP ALARM ANNUNCIATOR STRIP */}
+                {!isMobile && state.alarms.length > 0 && (
+                    <div className={`flex-none px-4 py-1 flex items-center justify-between border-b text-xs font-mono ${alarmsAcked ? 'bg-amber-950/60 border-amber-600/50 text-amber-200' : 'bg-red-950/80 border-red-500 text-red-200 animate-pulse'}`}>
+                        <div className="flex items-center gap-3 overflow-x-auto scrollbar-none">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${alarmsAcked ? 'bg-amber-600 text-black' : 'bg-red-600 text-white'}`}>
+                                {alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}
+                            </span>
+                            <span className="font-bold tracking-wide truncate">{state.alarms.join('  •  ')}</span>
+                        </div>
+                        <button
+                            onClick={() => {
+                                audioService.play('button_click');
+                                setAlarmsAcked(true);
+                                addLog('Operator Acknowledged Active Alarms', 'ACTION');
+                            }}
+                            disabled={alarmsAcked}
+                            className="ml-3 shrink-0 px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-900 hover:bg-slate-800 border border-white/20 disabled:opacity-40"
+                        >
+                            {alarmsAcked ? 'SILENCED' : 'ACK / SILENCE'}
+                        </button>
                     </div>
                 )}
 
@@ -543,6 +616,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 <div className="absolute bottom-4 left-4 right-4 flex gap-2 overflow-x-auto pb-2 scrollbar-none z-10">
                                     <button onClick={() => startProcedure('')} className="shrink-0 px-4 py-2 bg-green-600 rounded text-xs font-bold">RESET</button>
                                     <button onClick={() => setAutoMode(!autoMode)} className={`shrink-0 px-4 py-2 rounded text-xs font-bold ${autoMode ? 'bg-emerald-700' : 'bg-slate-700'}`}>{autoMode ? 'AUTO' : 'MANUAL'}</button>
+                                    <button onClick={() => setShowQuickRef(true)} className="shrink-0 px-4 py-2 bg-cyan-700 rounded text-xs font-bold">IEC REF</button>
                                     <button onClick={() => setShowFaultPanel(true)} className="shrink-0 px-4 py-2 bg-red-700 rounded text-xs font-bold">FAULTS</button>
                                 </div>
                             </div>
@@ -603,36 +677,53 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 onComponentClick={setSelectedComp}
                             />
                         </div>
-                        <div className="flex-none h-28 flex gap-0 border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)]">
-                            <div className="w-1/2 h-full border-r border-slate-800">
-                                <ParallelWaveforms state={state} />
-                            </div>
-                            <div className="w-1/2 h-full bg-slate-900 flex flex-col">
-                                <div className="flex bg-slate-800/50 border-b border-slate-800">
-                                    <button onClick={() => setActiveTab('LOGS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'LOGS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>EVENT LOG</button>
-                                    <button onClick={() => setActiveTab('SYNC')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'SYNC' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>PHASE SYNC</button>
+                        <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : activeTab === 'SYNC' ? 'h-72' : 'h-36'}`}>
+                            {bottomCollapsed ? (
+                                <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
+                                    <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">
+                                        <span className="font-bold text-cyan-400 tracking-wider uppercase">Parallel Telemetry Dock</span>
+                                        <span>LOAD: {state.loadKW.toFixed(0)} kW</span>
+                                        <span>SYNC: {state.modules.module1.staticSwitch.syncError.toFixed(1)}°</span>
+                                        <span>ALARMS: {state.alarms.length}</span>
+                                    </div>
+                                    <button onClick={() => setBottomCollapsed(false)} className="text-[10px] font-bold text-cyan-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                                        EXPAND ▲
+                                    </button>
                                 </div>
-                                {activeTab === 'LOGS' ? (
-                                    <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
-                                        {logs.map(l => (
-                                            <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
-                                                <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>
-                                                <span className={l.type === 'ALARM' ? 'text-red-400 font-bold' : l.type === 'ACTION' ? 'text-cyan-400' : ''}>{l.message}</span>
+                            ) : (
+                                <div className="flex-1 flex gap-0 min-h-0">
+                                    <div className="w-1/2 h-full border-r border-slate-800 flex flex-col justify-center">
+                                        <ParallelWaveforms state={state} />
+                                    </div>
+                                    <div className="w-1/2 h-full bg-slate-900 flex flex-col min-h-0">
+                                        <div className="flex bg-slate-800/50 border-b border-slate-800">
+                                            <button onClick={() => setActiveTab('LOGS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'LOGS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>EVENT LOG</button>
+                                            <button onClick={() => setActiveTab('SYNC')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'SYNC' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>PHASE SYNC</button>
+                                            <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-700" title="Minimize Telemetry Dock">▼</button>
+                                        </div>
+                                        {activeTab === 'LOGS' ? (
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
+                                                {logs.map(l => (
+                                                    <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
+                                                        <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>
+                                                        <span className={l.type === 'ALARM' ? 'text-red-400 font-bold' : l.type === 'ACTION' ? 'text-cyan-400' : ''}>{l.message}</span>
+                                                    </div>
+                                                ))}
                                             </div>
-                                        ))}
+                                        ) : (
+                                            <div className="flex-1 flex items-center justify-center p-2 overflow-hidden">
+                                                <VectorDiagram 
+                                                    inverterPhase={state.voltages.loadPhase} 
+                                                    bypassPhase={state.voltages.bypassPhase} 
+                                                    syncStatus={state.modules.module1.staticSwitch.syncStatus}
+                                                    title="System Vector Sync"
+                                                    isParallel={true}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
-                                ) : (
-                                    <div className="flex-1 flex items-center justify-center p-2">
-                                        <VectorDiagram 
-                                            inverterPhase={state.voltages.loadPhase} 
-                                            bypassPhase={state.voltages.bypassPhase} 
-                                            syncStatus={state.modules.module1.staticSwitch.syncStatus}
-                                            title="System Vector Sync"
-                                            isParallel={true}
-                                        />
-                                    </div>
-                                )}
-                            </div>
+                                </div>
+                            )}
                         </div>
                     </>
                 )}

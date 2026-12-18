@@ -10,14 +10,31 @@ interface FaceplateProps {
 }
 
 export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAction }) => {
-  const title = type === 'rectifier' ? 'RECTIFIER MODULE A' : type === 'inverter' ? 'INVERTER MODULE A' : 'STATIC TRANSFER SWITCH';
+  const title =
+    type === 'rectifier'
+      ? 'RECTIFIER MODULE A'
+      : type === 'inverter'
+      ? 'INVERTER MODULE A'
+      : type === 'battery'
+      ? 'VRLA BATTERY BANK (IEEE 1188)'
+      : 'STATIC TRANSFER SWITCH';
   
   // Helpers to format data safely
-  const temp = data.temperature ? data.temperature.toFixed(1) : '--';
-  const load = data.loadPct ? data.loadPct.toFixed(1) : '--';
-  const eff = data.efficiency ? (data.efficiency * 100).toFixed(1) : '96.5'; // Static placeholder if not dynamic
-  const volt = data.voltageOut ? data.voltageOut.toFixed(1) : '--';
-  const displayStatus = type === 'staticSwitch' ? (data.mode || 'UNKNOWN') : (data.status || 'UNKNOWN');
+  const temp = data.temperature !== undefined ? data.temperature.toFixed(1) : data.temp !== undefined ? data.temp.toFixed(1) : '--';
+  const load = data.loadPct !== undefined ? data.loadPct.toFixed(1) : '--';
+  const eff = data.efficiency !== undefined ? (data.efficiency * 100).toFixed(1) : '96.5';
+  const volt = data.voltageOut !== undefined ? data.voltageOut.toFixed(1) : data.voltage !== undefined ? data.voltage.toFixed(1) : '--';
+  const displayStatus =
+    type === 'staticSwitch'
+      ? (data.mode || 'UNKNOWN')
+      : type === 'battery'
+      ? (data.current < -0.5 ? 'DISCHARGING' : data.chargeLevel < 100 ? 'CHARGING' : 'FLOAT READY')
+      : (data.status || 'UNKNOWN');
+
+  const batteryEtrMin =
+    type === 'battery' && data.current < -0.5
+      ? Math.round(((data.effectiveCapacityAh * (data.chargeLevel / 100)) / Math.abs(data.current)) * 60)
+      : null;
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
@@ -33,9 +50,9 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                 
                 {/* Status Indicator */}
                 <div className="flex items-center gap-4 mb-6 bg-slate-900/50 p-3 rounded border border-slate-700">
-                    <div className={`w-3 h-3 rounded-full ${displayStatus === 'NORMAL' || displayStatus === 'INVERTER' ? 'bg-green-500 shadow-[0_0_10px_#22c55e]' : displayStatus === 'STARTING' ? 'bg-blue-500 animate-pulse' : displayStatus === 'BYPASS' ? 'bg-amber-500 shadow-[0_0_10px_#f59e0b]' : 'bg-red-500'}`}></div>
+                    <div className={`w-3 h-3 rounded-full ${displayStatus === 'NORMAL' || displayStatus === 'INVERTER' || displayStatus === 'FLOAT READY' ? 'bg-green-500 shadow-[0_0_10px_#22c55e]' : displayStatus === 'STARTING' || displayStatus === 'CHARGING' ? 'bg-blue-500 animate-pulse' : displayStatus === 'BYPASS' || displayStatus === 'DISCHARGING' ? 'bg-amber-500 shadow-[0_0_10px_#f59e0b]' : 'bg-red-500'}`}></div>
                     <div className="flex-1">
-                        <div className="text-[10px] text-slate-500 uppercase">{type === 'staticSwitch' ? 'Active Source' : 'Current Status'}</div>
+                        <div className="text-[10px] text-slate-500 uppercase">{type === 'staticSwitch' ? 'Active Source' : type === 'battery' ? 'Bank State' : 'Current Status'}</div>
                         <div className="text-lg font-mono font-bold text-white">{displayStatus}</div>
                     </div>
                     {displayStatus === 'STARTING' && data.startTimer !== undefined && (
@@ -44,11 +61,44 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                             <div className="text-xl font-mono font-black text-blue-400">{data.startTimer.toFixed(1)}s</div>
                         </div>
                     )}
+                    {batteryEtrMin !== null && (
+                        <div className="text-right">
+                            <div className="text-[10px] text-amber-400 uppercase font-bold">Est. Runtime</div>
+                            <div className="text-xl font-mono font-black text-amber-400">{batteryEtrMin}m</div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Telemetry Grid */}
                 <div className="grid grid-cols-2 gap-4 mb-6">
-                    {type !== 'staticSwitch' ? (
+                    {type === 'battery' ? (
+                        <>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">STATE OF CHARGE</div>
+                                <div className={`text-sm font-mono ${data.chargeLevel < 20 ? 'text-red-400' : 'text-green-400'}`}>{data.chargeLevel.toFixed(1)}%</div>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">STATE OF HEALTH</div>
+                                <div className="text-sm font-mono text-cyan-400">{data.health.toFixed(1)}%</div>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">TERMINAL VOLT</div>
+                                <div className="text-sm font-mono text-cyan-400">{volt}V</div>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">DC CURRENT</div>
+                                <div className={`text-sm font-mono ${data.current < -0.5 ? 'text-amber-400' : 'text-cyan-400'}`}>{data.current >= 0 ? '+' : ''}{data.current.toFixed(1)}A</div>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">INT. RESISTANCE</div>
+                                <div className="text-sm font-mono text-cyan-400">{(data.ri * 1000).toFixed(1)} mΩ</div>
+                            </div>
+                            <div className="bg-slate-900 p-2 rounded">
+                                <div className="text-[10px] text-slate-500">PEUKERT CAP.</div>
+                                <div className="text-sm font-mono text-cyan-400">{data.effectiveCapacityAh.toFixed(1)} Ah</div>
+                            </div>
+                        </>
+                    ) : type !== 'staticSwitch' ? (
                         <>
                             <div className="bg-slate-900 p-2 rounded">
                                 <div className="text-[10px] text-slate-500">TEMPERATURE</div>
@@ -79,7 +129,11 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
 
                 {/* Controls */}
                 <div className="grid grid-cols-2 gap-3">
-                    {type === 'staticSwitch' ? (
+                    {type === 'battery' ? (
+                        <button onClick={onClose} className="col-span-2 bg-slate-700 hover:bg-cyan-600 text-white py-2.5 rounded text-xs font-bold border border-slate-600 transition-colors">
+                            CLOSE DIAGNOSTICS
+                        </button>
+                    ) : type === 'staticSwitch' ? (
                          <>
                             <button onClick={() => onAction('TO_INVERTER')} className="bg-slate-700 hover:bg-cyan-600 text-white py-2 rounded text-xs font-bold border border-slate-600 transition-colors">
                                 FORCE INVERTER

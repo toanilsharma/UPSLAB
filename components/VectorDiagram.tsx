@@ -148,7 +148,11 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
                 <div className="flex flex-col gap-0.5">
                     <span className="text-slate-500 uppercase text-[8px] font-bold tracking-wider">Source Diff.</span>
                     <span className={`font-mono font-bold ${syncStatus === 'SYNCED' ? 'text-green-400' : 'text-amber-400'}`}>
-                        {Math.abs(inverterPhase - bypassPhase).toFixed(1)}°
+                        {(() => {
+                            let diff = Math.abs(inverterPhase - bypassPhase) % 360;
+                            if (diff > 180) diff = 360 - diff;
+                            return diff.toFixed(1);
+                        })()}°
                     </span>
                 </div>
                 <div className="flex flex-col gap-0.5 items-end">

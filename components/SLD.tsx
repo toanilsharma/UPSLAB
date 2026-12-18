@@ -2,11 +2,14 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { BreakerId, SimulationState, ComponentStatus } from '../types';
+import { ComponentTooltip, TOOLTIP_CONTENT } from './ComponentTooltip';
 
 interface SLDProps {
     state: SimulationState;
     onBreakerToggle: (id: BreakerId) => void;
     onComponentClick: (component: string) => void;
+    blockedBreakerId?: BreakerId | null;
+    highlightTarget?: string | null;
 }
 
 // --- SVG SYMBOLS ---
@@ -15,69 +18,115 @@ const Node = ({ x, y }: { x: number, y: number }) => (
     <circle cx={x} cy={y} r={3} className="fill-slate-200" />
 );
 
-const DiodeBridge = ({ size, color }: { size: number, color: string }) => (
-    <g stroke={color} fill="none" strokeWidth="3">
-        <path d={`M${size * 0.2},${size * 0.8} L${size * 0.5},${size * 0.2} L${size * 0.8},${size * 0.8} Z`} />
-        <path d={`M${size * 0.2},${size * 0.2} L${size * 0.8},${size * 0.2}`} />
-        <line x1={size * 0.5} y1={size * 0.2} x2={size * 0.5} y2={0} />
-        <line x1={size * 0.5} y1={size * 0.8} x2={size * 0.5} y2={size} />
+const DiodeBridge = ({ size, color, active = false }: { size: number, color: string, active?: boolean }) => (
+    <g stroke={color} fill="none" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        {/* IEC 60617 AC/DC Converter Diagonal Split */}
+        <line x1={0} y1={size} x2={size} y2={0} strokeOpacity="0.4" strokeWidth="1.5" />
+        {/* AC Sine (~) top-left */}
+        <path d={`M${size * 0.08},${size * 0.28} Q${size * 0.2},${size * 0.08} ${size * 0.3},${size * 0.28} T${size * 0.52},${size * 0.28}`} />
+        {/* DC (=) bottom-right */}
+        <line x1={size * 0.48} y1={size * 0.68} x2={size * 0.92} y2={size * 0.68} />
+        <line x1={size * 0.48} y1={size * 0.84} x2={size * 0.92} y2={size * 0.84} strokeDasharray="3,2" />
+        {active && (
+            <circle cx={size * 0.85} cy={size * 0.15} r="2.5" fill="#22c55e" stroke="none" className="animate-ping" />
+        )}
     </g>
 );
 
-const IGBT = ({ size, color }: { size: number, color: string }) => (
-    <g stroke={color} fill="none" strokeWidth="3">
-        <circle cx={size / 2} cy={size / 2} r={size * 0.4} strokeOpacity="0.5" />
-        <path d={`M${size * 0.3},${size * 0.3} L${size * 0.3},${size * 0.7}`} strokeWidth="4" />
-        <path d={`M${size * 0.3},${size * 0.5} L${size * 0.7},${size * 0.5}`} />
-        <path d={`M${size * 0.7},${size * 0.2} L${size * 0.7},${size * 0.8}`} />
+const IGBT = ({ size, color, active = false }: { size: number, color: string, active?: boolean }) => (
+    <g stroke={color} fill="none" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        {/* IEC 60617 DC/AC Inverter Diagonal Split */}
+        <line x1={0} y1={size} x2={size} y2={0} strokeOpacity="0.4" strokeWidth="1.5" />
+        {/* DC (=) top-left */}
+        <line x1={size * 0.08} y1={size * 0.2} x2={size * 0.5} y2={size * 0.2} />
+        <line x1={size * 0.08} y1={size * 0.36} x2={size * 0.5} y2={size * 0.36} strokeDasharray="3,2" />
+        {/* AC Sine (~) bottom-right */}
+        <path d={`M${size * 0.48},${size * 0.72} Q${size * 0.6},${size * 0.52} ${size * 0.7},${size * 0.72} T${size * 0.92},${size * 0.72}`} />
+        {active && (
+            <circle cx={size * 0.85} cy={size * 0.15} r="2.5" fill="#22c55e" stroke="none" className="animate-ping" />
+        )}
     </g>
 );
 
-const StaticSwitchInternal = ({ mode }: { mode: 'INVERTER' | 'BYPASS' }) => {
+const StaticSwitchInternal = ({ mode, syncStatus }: { mode: 'INVERTER' | 'BYPASS', syncStatus?: string }) => {
     const activeColor = '#22c55e'; // Green
     const inactiveColor = '#475569';
     const isBypass = mode === 'BYPASS';
+    const syncColor = syncStatus === 'SYNCED' ? '#22c55e' : syncStatus === 'DRIFTING' ? '#f59e0b' : '#ef4444';
 
     return (
         <g>
             {/* BYPASS NODE */}
             <circle cx="-12" cy="-4" r="3" fill={isBypass ? '#f59e0b' : '#475569'} className="transition-colors" />
-            <text x="-12" y="-15" className="fill-slate-300 text-[13px] font-bold" textAnchor="end">BYP</text>
+            <text x="-12" y="-15" className="fill-slate-300 text-[12px] font-bold" textAnchor="end">BYP</text>
 
             {/* Inverter Label */}
-            <text x="-12" y="48" className="fill-slate-500 text-[11px] font-bold" textAnchor="end">INV</text>
+            <text x="-12" y="48" className="fill-slate-400 text-[11px] font-bold" textAnchor="end">INV</text>
+
+            {/* Sync LED Indicator */}
+            <circle cx="28" cy="-16" r="3.5" fill={syncColor} />
+            <text x="22" y="-13" className="fill-slate-400 text-[8px] font-mono" textAnchor="end">SYNC</text>
 
             {/* Bypass Path (Top to Center) */}
-            <path d="M-10,-15 L15,15" stroke={isBypass ? activeColor : inactiveColor} strokeWidth={isBypass ? 4 : 2} className="transition-all duration-300" />
+            <path d="M-10,-15 L15,15" stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth={isBypass ? 4 : 2} className="transition-all duration-300" />
 
             {/* Inverter Path (Bottom to Center) */}
             <path d="M-10,45 L15,15" stroke={!isBypass ? activeColor : inactiveColor} strokeWidth={!isBypass ? 4 : 2} className="transition-all duration-300" />
 
-            {/* Bypass SCR Symbol */}
+            {/* Anti-Parallel SCR Thyristor Pair - Bypass */}
             <g transform="translate(2, 0) rotate(45)">
-                <path d="M-3,-6 L3,0 L-3,6 Z" fill={isBypass ? activeColor : 'none'} stroke={isBypass ? activeColor : inactiveColor} strokeWidth="1" />
+                <path d="M-4,-6 L4,-1 L-4,4 Z" fill={isBypass ? '#f59e0b' : 'none'} stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth="1.2" />
+                <path d="M4,6 L-4,1 L4,-4 Z" fill={isBypass ? '#f59e0b' : 'none'} stroke={isBypass ? '#f59e0b' : inactiveColor} strokeWidth="1.2" />
             </g>
 
-            {/* Inverter SCR Symbol */}
+            {/* Anti-Parallel SCR Thyristor Pair - Inverter */}
             <g transform="translate(2, 30) rotate(-45)">
-                <path d="M-3,-6 L3,0 L-3,6 Z" fill={!isBypass ? activeColor : 'none'} stroke={!isBypass ? activeColor : inactiveColor} strokeWidth="1" />
+                <path d="M-4,-6 L4,-1 L-4,4 Z" fill={!isBypass ? activeColor : 'none'} stroke={!isBypass ? activeColor : inactiveColor} strokeWidth="1.2" />
+                <path d="M4,6 L-4,1 L4,-4 Z" fill={!isBypass ? activeColor : 'none'} stroke={!isBypass ? activeColor : inactiveColor} strokeWidth="1.2" />
             </g>
 
             {/* Common Output Point */}
             <circle cx="15" cy="15" r="4" fill="white" />
 
             {/* Output Line */}
-            <line x1="15" y1="15" x2="40" y2="15" stroke={activeColor} strokeWidth="4" />
+            <line x1="15" y1="15" x2="40" y2="15" stroke={isBypass ? '#f59e0b' : activeColor} strokeWidth="4" />
         </g>
     );
 };
 
-const Capacitor = ({ x, y }: { x: number, y: number }) => (
-    <g transform={`translate(${x},${y})`} stroke="#94a3b8" strokeWidth="3">
-        <line x1="0" y1="0" x2="0" y2="10" />
-        <line x1="-15" y1="10" x2="15" y2="10" />
-        <line x1="-15" y1="18" x2="15" y2="18" />
-        <line x1="0" y1="18" x2="0" y2="28" />
+const Capacitor = ({ x, y, fault = false }: { x: number, y: number, fault?: boolean }) => (
+    <g transform={`translate(${x},${y})`}>
+        {/* Shunt tap from DC Bus */}
+        <line x1="0" y1="0" x2="-28" y2="0" stroke={fault ? '#ef4444' : '#94a3b8'} strokeWidth="2.5" />
+        <circle cx="0" cy="0" r="3" className="fill-slate-200" />
+        {fault && (
+            <circle cx="-28" cy="14" r="18" fill="none" stroke="#ef4444" strokeWidth="2" strokeDasharray="4,3" className="animate-ping opacity-75" />
+        )}
+        <g transform="translate(-28, 0)" stroke={fault ? '#ef4444' : '#94a3b8'} strokeWidth="2.5">
+            <line x1="0" y1="0" x2="0" y2="10" />
+            <line x1="-12" y1="10" x2="12" y2="10" />
+            <line x1="-12" y1="17" x2="12" y2="17" />
+            <line x1="0" y1="17" x2="0" y2="27" />
+            {/* Ground / -DC Return */}
+            <line x1="-7" y1="27" x2="7" y2="27" />
+            <line x1="-4" y1="31" x2="4" y2="31" />
+        </g>
+        {fault && (
+            <text x="-48" y="18" textAnchor="end" className="fill-red-400 text-[9px] font-mono font-bold animate-pulse">100Hz RIPPLE</text>
+        )}
+    </g>
+);
+
+const GroundIndicator = ({ x, y, fault }: { x: number, y: number, fault: boolean }) => (
+    <g transform={`translate(${x},${y})`}>
+        <line x1="-18" y1="0" x2="0" y2="0" stroke={fault ? '#ef4444' : '#475569'} strokeWidth="1.5" strokeDasharray="3,2" />
+        <line x1="0" y1="0" x2="0" y2="8" stroke={fault ? '#ef4444' : '#22c55e'} strokeWidth="2" />
+        <line x1="-8" y1="8" x2="8" y2="8" stroke={fault ? '#ef4444' : '#22c55e'} strokeWidth="2" />
+        <line x1="-5" y1="12" x2="5" y2="12" stroke={fault ? '#ef4444' : '#22c55e'} strokeWidth="2" />
+        <line x1="-2" y1="16" x2="2" y2="16" stroke={fault ? '#ef4444' : '#22c55e'} strokeWidth="2" />
+        <text x="12" y="10" className={`text-[9px] font-mono font-bold ${fault ? 'fill-red-400 animate-pulse' : 'fill-slate-500'}`}>
+            {fault ? 'GND FAULT (IEEE 142)' : 'HRG OK'}
+        </text>
     </g>
 );
 
@@ -88,22 +137,33 @@ const Transformer = ({ x, y }: { x: number, y: number }) => (
     </g>
 );
 
-const Breaker = ({ id, x, y, isOpen, onClick, label, vertical = false, isEnergized = false, isWarning = false }: any) => {
+const Breaker = ({ id, x, y, isOpen, onClick, onHover, onLeave, label, vertical = false, isEnergized = false, isWarning = false, locked = false, isBlocked = false, isHighlighted = false }: any) => {
     const bodyColor = isOpen ? '#ef4444' : (isWarning ? '#f97316' : '#22c55e');
     const glow = isOpen ? '' : (isEnergized ? 'filter drop-shadow(0 0 8px currentColor)' : '');
-    const labelY = vertical ? 0 : -30;
-    const labelX = vertical ? 40 : 0;
-
-    const toolTipYRect = y < 80 ? 35 : -65;
-    const toolTipYText = y < 80 ? 49 : -51;
+    const labelY = vertical ? -2 : -26;
+    const labelX = vertical ? 22 : 0;
 
     return (
-        <g transform={`translate(${x}, ${y})`} className="cursor-pointer group" onClick={onClick}>
-            {/* Custom Instant Tooltip */}
-            <g className="opacity-0 group-hover:opacity-100 transition-opacity duration-75 pointer-events-none drop-shadow-lg" style={{ zIndex: 50 }}>
-                <rect x={-65} y={toolTipYRect} width={130} height={20} rx="4" fill="#1e293b" stroke="#e2e8f0" strokeWidth="1" />
-                <text x={0} y={toolTipYText} textAnchor="middle" className="fill-white text-[11px] font-bold tracking-wider">CLICK TO OPERATE</text>
-            </g>
+        <g
+            transform={`translate(${x}, ${y})`}
+            className="cursor-pointer group"
+            onClick={onClick}
+            onMouseEnter={(e) => onHover?.(id, e)}
+            onMouseLeave={onLeave}
+        >
+            <motion.g
+                animate={isBlocked ? { x: [0, -5, 5, -4, 4, 0] } : { x: 0 }}
+                transition={{ duration: 0.35 }}
+            >
+            {/* Blocked Lockout Ring */}
+            {isBlocked && (
+                <circle cx={0} cy={0} r={26} fill="none" stroke="#ef4444" strokeWidth="3" className="animate-ping" />
+            )}
+
+            {/* Guided SOP Target Highlight Ring */}
+            {isHighlighted && !isBlocked && (
+                <circle cx={0} cy={0} r={28} fill="none" stroke="#22d3ee" strokeWidth="2.5" strokeDasharray="6,4" className="animate-pulse" />
+            )}
 
             {/* Hitbox */}
             <rect x={-40} y={-45} width={80} height={90} fill="transparent" />
@@ -112,10 +172,18 @@ const Breaker = ({ id, x, y, isOpen, onClick, label, vertical = false, isEnergiz
             <rect x={-28} y={-28} width={56} height={56} rx="6" className="stroke-white stroke-2 fill-none opacity-0 group-hover:opacity-30 transition-opacity" strokeDasharray="4,4" />
 
             {/* Label */}
-            <text x={labelX} y={labelY} textAnchor={vertical ? "start" : "middle"} className="fill-slate-200 text-[18px] font-sans font-extrabold tracking-wide group-hover:fill-white transition-colors" style={{ textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>{label}</text>
+            <text x={labelX} y={labelY} textAnchor={vertical ? "start" : "middle"} className="fill-slate-200 text-[15px] font-sans font-extrabold tracking-wide group-hover:fill-white transition-colors" style={{ textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>{label}</text>
 
-            {/* Switch Housing - Larger */}
-            <rect x={-14} y={-14} width={28} height={28} rx="4" className="fill-slate-800 stroke-slate-400 stroke-[3px] group-hover:stroke-white transition-colors" />
+            {/* Switch Housing */}
+            <rect x={-14} y={-14} width={28} height={28} rx="4" className={`fill-slate-800 ${isBlocked ? 'stroke-red-500' : 'stroke-slate-400'} stroke-[3px] group-hover:stroke-white transition-colors`} />
+
+            {/* Kirk-Key / Solenoid Interlock Padlock Badge */}
+            {locked && (
+                <g transform="translate(14, -18)">
+                    <rect x="-5" y="-2" width="10" height="8" rx="1.5" fill="#ef4444" stroke="#fecaca" strokeWidth="1" />
+                    <path d="M-2.5,-2 V-5 A2.5,2.5 0 0,1 2.5,-5 V-2" fill="none" stroke="#fecaca" strokeWidth="1.2" />
+                </g>
+            )}
 
             {vertical ? (
                 isOpen ?
@@ -126,6 +194,12 @@ const Breaker = ({ id, x, y, isOpen, onClick, label, vertical = false, isEnergiz
                     <path d="M-40,0 L-14,0 M14,0 L40,0 M-8,10 L16,-20" stroke={bodyColor} strokeWidth="6" strokeLinecap="round" className="transition-all duration-300" /> :
                     <path d="M-40,0 L40,0" stroke={bodyColor} strokeWidth="6" strokeLinecap="round" className={`transition-all duration-300 ${glow}`} />
             )}
+
+            {/* Explicit CLOSED / OPEN Micro-Tag */}
+            <text x={vertical ? 22 : 0} y={vertical ? 11 : 23} textAnchor={vertical ? "start" : "middle"} className={`text-[8px] font-mono font-bold ${isOpen ? 'fill-red-400' : 'fill-green-400'}`}>
+                {isOpen ? 'OPEN' : 'CLOSED'}
+            </text>
+            </motion.g>
         </g>
     );
 };
@@ -176,30 +250,32 @@ const LoadBox = ({ x, y, label, isSwitchedOn, isPowered }: any) => {
     );
 }
 
-const PowerLine = ({ d, energized, warning = false, thick = false, currentFlow, reverse = false }: { d: string, energized: boolean, warning?: boolean, thick?: boolean, currentFlow?: number, reverse?: boolean }) => {
-    const strokeWidth = thick ? 6 : 4;
-    
-    // Base Color Logic
-    // User wants: Green for energized, White for de-energized.
-    const baseColor = energized 
-        ? (warning ? '#f59e0b' : '#22c55e') // Green-500 or Orange-500
-        : '#ffffff'; // White
-        
-    const baseOpacity = energized ? 1 : 0.15; // Dim white when off
-    
-    // Flow Animation Logic
+const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick = false, currentFlow, reverse = false }: { d: string, energized: boolean, voltageLevel?: '415V' | '225DC' | '110V' | 'BYP', warning?: boolean, thick?: boolean, currentFlow?: number, reverse?: boolean }) => {
     const isFlowing = energized && currentFlow !== undefined && Math.abs(currentFlow) > 0;
-    const flowColor = warning ? '#fbbf24' : '#ffffff'; // White flow on Green wire looks "fantastic" (bright energy)
+    const strokeWidth = isFlowing ? (thick ? 5.5 : 3.5) : (energized ? (thick ? 3.5 : 2.5) : 2.5);
     
-    // Speed
+    const levelColorMap = {
+        '415V': '#38bdf8',   // Cyan-400 (Utility 415V AC)
+        'BYP': '#f59e0b',    // Amber-500 (Bypass AC)
+        '225DC': '#eab308',  // Yellow-500 (225V DC Link / Battery)
+        '110V': '#22c55e',   // Green-500 (Regulated 110V AC Output)
+    };
+
+    const baseColor = energized
+        ? (warning ? '#f59e0b' : levelColorMap[voltageLevel])
+        : '#64748b';
+
+    // Differentiate: Live + Flowing (1.0) vs Live + Zero Flow Standby (0.42) vs Dead (0.18)
+    const baseOpacity = energized ? (isFlowing ? 1.0 : 0.42) : 0.18;
+    const flowColor = warning ? '#fef08a' : '#ffffff';
+    
     const absFlow = Math.abs(currentFlow || 0);
-    let duration = 2; // slow
+    let duration = 2;
     if (absFlow > 50) duration = 1;
     if (absFlow > 100) duration = 0.5;
 
     return (
         <>
-            {/* Base Path (Static) */}
             <path 
                 d={d} 
                 fill="none" 
@@ -208,34 +284,32 @@ const PowerLine = ({ d, energized, warning = false, thick = false, currentFlow, 
                 opacity={baseOpacity}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="transition-colors duration-500"
+                className="transition-all duration-300"
             />
-            
-            {/* Flow Animation (Overlay) */}
             {isFlowing && (
                 <motion.path
                     d={d}
                     fill="none"
                     stroke={flowColor}
                     strokeWidth={strokeWidth}
-                    strokeDasharray="10, 10"
+                    strokeDasharray="8, 10"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     initial={{ strokeDashoffset: 0 }}
-                    animate={{ strokeDashoffset: reverse ? [0, 20] : [0, -20] }}
+                    animate={{ strokeDashoffset: reverse ? [0, 18] : [0, -18] }}
                     transition={{ 
                         duration: duration, 
                         repeat: Infinity, 
                         ease: "linear" 
                     }}
-                    style={{ opacity: 0.8 }}
+                    style={{ opacity: 0.85 }}
                 />
             )}
         </>
     );
 }
 
-const ComponentBox = ({ x, y, w, h, label, status, onClick, children, type, timer }: any) => {
+const ComponentBox = ({ x, y, w, h, label, status, onClick, onHover, onLeave, children, type, timer, isHighlighted = false }: any) => {
     let borderColor = 'stroke-slate-500';
     let labelColor = 'fill-slate-400';
     let bgFill = 'fill-slate-800/90';
@@ -259,7 +333,14 @@ const ComponentBox = ({ x, y, w, h, label, status, onClick, children, type, time
     }
 
     return (
-        <g transform={`translate(${x}, ${y})`} onClick={() => onClick(type)} className="cursor-pointer group">
+        <g
+            transform={`translate(${x}, ${y})`}
+            onClick={() => onClick(type)}
+            onMouseEnter={(e) => onHover?.(type, e)}
+            onMouseLeave={onLeave}
+            className="cursor-pointer group"
+        >
+            {isHighlighted && <rect x={-6} y={-6} width={w + 12} height={h + 12} rx="8" fill="none" stroke="#22d3ee" strokeWidth="2.5" strokeDasharray="6,4" className="animate-pulse" />}
             {status === ComponentStatus.NORMAL && <rect x={-4} y={-4} width={w + 8} height={h + 8} rx="6" className="fill-green-500/20 blur-md" />}
 
             <rect width={w} height={h} rx="6" className={`${borderColor} ${bgFill} stroke-[3px] transition-all duration-300 group-hover:stroke-white`} />
@@ -280,8 +361,31 @@ const ComponentBox = ({ x, y, w, h, label, status, onClick, children, type, time
     );
 };
 
-export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentClick }) => {
-    const { breakers, voltages, components, currents } = state;
+export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentClick, blockedBreakerId, highlightTarget }) => {
+    const { breakers, voltages, components, currents, battery, faults } = state;
+    const [showHints, setShowHints] = useState(true);
+    const [showThermal, setShowThermal] = useState(false);
+    const [hoveredId, setHoveredId] = useState<string | null>(null);
+    const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+
+    const getThermalColor = (temp: number) => {
+        if (temp >= 75) return '#ef4444';
+        if (temp >= 50) return '#f59e0b';
+        return '#22d3ee';
+    };
+
+    const handleHover = (id: string, e: React.MouseEvent) => {
+        if (!showHints) return;
+        setHoveredId(id);
+        setTooltipPos({ x: e.clientX, y: e.clientY });
+    };
+    const handleLeave = () => setHoveredId(null);
+
+    // Estimated Battery Runtime (minutes)
+    const dischargeAmps = currents.battery < -0.5 ? Math.abs(currents.battery) : 0;
+    const etrMinutes = dischargeAmps > 0
+        ? Math.round(((battery.effectiveCapacityAh * (battery.chargeLevel / 100)) / dischargeAmps) * 60)
+        : null;
 
     const utilityLive = voltages.utilityInput > 50;
     const inputToRect = utilityLive && breakers[BreakerId.Q1];
@@ -309,17 +413,43 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
     return (
         <div className="w-full h-full bg-slate-950 border border-slate-700 rounded-lg shadow-xl overflow-hidden relative select-none sld-container">
 
+            {/* Hover Educational Tooltip */}
+            {showHints && hoveredId && TOOLTIP_CONTENT[hoveredId] && (
+                <ComponentTooltip
+                    content={TOOLTIP_CONTENT[hoveredId]}
+                    position={tooltipPos}
+                    visible={true}
+                />
+            )}
+
+            {/* Top-Right SLD Overlay Toggles */}
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+                <button
+                    onClick={() => setShowThermal(t => !t)}
+                    className={`px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${showThermal ? 'bg-orange-950/90 border-orange-500/60 text-orange-300' : 'bg-slate-900/80 border-slate-700 text-slate-500'}`}
+                    title="Toggle SLD Thermal Heat-Map Overlay"
+                >
+                    🌡️ THERMAL {showThermal ? 'ON' : 'OFF'}
+                </button>
+                <button
+                    onClick={() => setShowHints(h => !h)}
+                    className={`px-2.5 py-1 rounded text-[10px] font-bold border transition-colors ${showHints ? 'bg-cyan-950/90 border-cyan-500/50 text-cyan-300' : 'bg-slate-900/80 border-slate-700 text-slate-500'}`}
+                    title="Toggle Hover Engineering Tooltips"
+                >
+                    💡 HINTS {showHints ? 'ON' : 'OFF'}
+                </button>
+            </div>
+
             {/* Instructions Overlay */}
-            <div className="absolute bottom-12 left-4 bg-slate-900/90 p-3 rounded border border-slate-700 backdrop-blur pointer-events-none z-10 shadow-lg">
-                <div className="text-xs text-slate-500 font-bold mb-2 border-b border-slate-700 pb-1">LEGEND</div>
-                <div className="flex items-center gap-2 mb-1">
-                    <div className="w-3 h-3 bg-green-500 rounded-sm"></div> <span className="text-[11px] text-slate-300">BREAKER CLOSED</span>
-                </div>
-                <div className="flex items-center gap-2 mb-1">
-                    <div className="w-3 h-3 bg-red-500 rounded-sm"></div> <span className="text-[11px] text-slate-300">BREAKER OPEN</span>
-                </div>
-                <div className="flex items-center gap-2 mb-1">
-                    <div className="w-8 h-1 bg-green-400"></div> <span className="text-[11px] text-slate-300">ENERGIZED</span>
+            <div className="absolute bottom-12 left-4 bg-slate-900/90 p-2.5 rounded border border-slate-700 backdrop-blur pointer-events-none z-10 shadow-lg">
+                <div className="text-[10px] text-slate-400 font-bold mb-1.5 border-b border-slate-700 pb-1">LEGEND (SOLID = LIVE • DASH = FLOW)</div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
+                    <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-sky-400"></div><span>415V AC</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-amber-500"></div><span>BYPASS</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-yellow-500"></div><span>225V DC</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-green-500"></div><span>110V OUT</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-green-500 rounded-sm"></div><span>CLOSED</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-red-500 rounded-sm"></div><span>OPEN</span></div>
                 </div>
             </div>
 
@@ -333,82 +463,107 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 <rect width="100%" height="100%" fill="url(#grid)" />
 
                 {/* --- MAINTENANCE BYPASS ZONE --- */}
-                <rect x="20" y="20" width="790" height="60" fill="none" stroke="#f97316" strokeWidth="2" strokeDasharray="8,4" rx="8" className="opacity-40" />
-                <text x="35" y="32" className="fill-orange-400 text-[14px] font-bold font-mono px-2 tracking-widest uppercase">Maintenance Bypass Interlock Zone</text>
+                <rect x="20" y="14" width="790" height="62" fill="none" stroke="#f97316" strokeWidth="2" strokeDasharray="8,4" rx="8" className="opacity-40" />
+                <text x="32" y="10" className="fill-orange-400 text-[12px] font-bold font-mono tracking-widest uppercase">Maintenance Bypass Interlock Zone</text>
 
                 {/* --- POWER LINES --- */}
 
                 {/* Input Feeds */}
-                <PowerLine d="M50,140 L160,140" energized={utilityLive} warning thick currentFlow={inputAmps} />
-                <text x="50" y="125" className="fill-slate-400 text-sm font-bold">UTILITY INPUT 415V</text>
+                <PowerLine d="M50,140 L160,140" energized={utilityLive} voltageLevel="415V" thick currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
+                <text x="50" y="125" className="fill-sky-400 text-xs font-bold">UTILITY INPUT 415V</text>
 
-                <PowerLine d="M50,80 L160,80" energized={bypassLive} warning currentFlow={inputAmps} />
-                <text x="50" y="65" className="fill-slate-400 text-sm font-bold">BYPASS</text>
+                {/* Single Common Bypass Step-Down Transformer (415V -> 110V) feeding both Q3 & Q2 */}
+                <PowerLine d="M50,80 L110,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={(!stsInverter && bypassPostQ2) || q3Live ? outputAmps : 0} />
+                <PowerLine d="M110,80 L160,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={(!stsInverter && bypassPostQ2) ? outputAmps : 0} />
+                <text x="45" y="65" className="fill-amber-400 text-xs font-bold">BYPASS 415V</text>
 
                 {/* Rectifier Section */}
-                <PowerLine d="M160,140 L220,140" energized={inputToRect} currentFlow={inputAmps} />
-                <PowerLine d="M280,140 L350,140" energized={components.rectifier.voltageOut > 50} thick currentFlow={inputAmps} />
+                <PowerLine d="M160,140 L220,140" energized={inputToRect} voltageLevel="415V" currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
+                <PowerLine d="M280,140 L350,140" energized={components.rectifier.voltageOut > 50} voltageLevel="225DC" thick currentFlow={components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
 
                 {/* DC Link */}
                 <Node x={350} y={140} />
-                <PowerLine d="M350,140 L350,260" energized={dcBusLive} thick currentFlow={inputAmps + battAmps} />
-                <Capacitor x={350} y={180} />
-                <text x="370" y="185" className="fill-slate-400 text-sm font-bold">DC LINK</text>
+                <PowerLine d="M350,140 L350,260" energized={dcBusLive} voltageLevel="225DC" thick currentFlow={dcBusLive && (invActive || battAmps > 1) ? (invActive ? outputAmps : 0) + battAmps : 0} />
+                <Capacitor x={350} y={195} fault={faults.dcLinkCapacitorFailure} />
+                <text x="366" y="185" className="fill-yellow-400 text-xs font-bold">DC LINK 225V</text>
+                <GroundIndicator x={368} y={240} fault={faults.groundFault} />
 
                 {/* Battery */}
                 <Node x={350} y={260} />
-                <PowerLine d="M350,260 L350,290" energized={dcBusLive} thick currentFlow={battAmps} reverse={isDischarging} />
-                <PowerLine d="M350,320 L350,330" energized={state.battery.chargeLevel > 0} currentFlow={battAmps} reverse={isDischarging} />
+                <PowerLine d="M350,260 L350,290" energized={dcBusLive || (breakers[BreakerId.QF1] && state.battery.chargeLevel > 0)} voltageLevel="225DC" thick currentFlow={breakers[BreakerId.QF1] && battAmps > 1 ? battAmps : 0} reverse={isDischarging} />
+                <PowerLine d="M350,320 L350,330" energized={state.battery.chargeLevel > 0} voltageLevel="225DC" currentFlow={breakers[BreakerId.QF1] && battAmps > 1 ? battAmps : 0} reverse={isDischarging} />
 
                 {/* Inverter Input */}
-                <PowerLine d="M350,140 L400,140" energized={dcBusLive} currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : inputAmps / 4} />
+                <PowerLine d="M350,140 L400,140" energized={dcBusLive} voltageLevel="225DC" currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : 0} />
 
                 {/* Inverter Output */}
-                <PowerLine d="M460,140 L520,140" energized={invActive} currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : 0} />
+                <PowerLine d="M460,140 L520,140" energized={invActive} voltageLevel="110V" currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : 0} />
 
-                {/* Bypass Path */}
-                <PowerLine d="M160,80 L520,80" energized={bypassPostQ2} currentFlow={(!stsInverter && bypassPostQ2 && !q3Live) ? outputAmps : 0} />
-                <PowerLine d="M110,80 L110,40 L350,40" energized={bypassLive} warning thick currentFlow={q3Live ? outputAmps : 0} />
-                <PowerLine d="M350,40 L650,40 L650,110" energized={q3Live} warning thick currentFlow={q3Live ? outputAmps : 0} />
-                <Node x={110} y={80} />
+                {/* Bypass Path (110V secondary after common transformer) */}
+                <PowerLine d="M160,80 L520,80" energized={bypassPostQ2} voltageLevel="BYP" currentFlow={(!stsInverter && bypassPostQ2 && !q3Live) ? outputAmps : 0} />
+                <PowerLine d="M125,80 L125,40 L350,40" energized={bypassLive} voltageLevel="BYP" warning thick currentFlow={q3Live ? outputAmps : 0} />
+                <PowerLine d="M350,40 L650,40 L650,110" energized={q3Live} voltageLevel="BYP" warning thick currentFlow={q3Live ? outputAmps : 0} />
+                <Node x={125} y={80} />
                 <Node x={650} y={110} />
 
                 {/* STS Output */}
                 <Node x={570} y={110} />
-                <PowerLine d="M570,110 L620,110" energized={staticSwitchLive} thick currentFlow={outputAmps} />
+                <PowerLine d="M570,110 L620,110" energized={staticSwitchLive} voltageLevel={stsInverter ? '110V' : 'BYP'} thick currentFlow={staticSwitchLive && breakers[BreakerId.Q4] ? outputAmps : 0} />
 
                 {/* Load Bus */}
                 <Node x={620} y={110} />
-                <PowerLine d="M620,110 L790,110" energized={loadLive} thick currentFlow={outputAmps} />
+                <PowerLine d="M620,110 L790,110" energized={loadLive} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} thick currentFlow={loadLive ? outputAmps : 0} />
 
                 {/* Load Drops (Breakers to Loads) */}
                 <Node x={670} y={110} />
-                <PowerLine d="M670,110 L670,160" energized={loadLive} currentFlow={outputAmps / 2} />
-                <PowerLine d="M670,240 L670,260" energized={loadLive && breakers[BreakerId.Load1]} currentFlow={breakers[BreakerId.Load1] ? outputAmps / 2 : 0} />
+                <PowerLine d="M670,110 L670,160" energized={loadLive} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} currentFlow={loadLive && breakers[BreakerId.Load1] ? outputAmps / 2 : 0} />
+                <PowerLine d="M670,240 L670,260" energized={loadLive && breakers[BreakerId.Load1]} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} currentFlow={loadLive && breakers[BreakerId.Load1] ? outputAmps / 2 : 0} />
 
                 <Node x={770} y={110} />
-                <PowerLine d="M770,110 L770,160" energized={loadLive} currentFlow={outputAmps / 2} />
-                <PowerLine d="M770,240 L770,260" energized={loadLive && breakers[BreakerId.Load2]} currentFlow={breakers[BreakerId.Load2] ? outputAmps / 2 : 0} />
+                <PowerLine d="M770,110 L770,160" energized={loadLive} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} currentFlow={loadLive && breakers[BreakerId.Load2] ? outputAmps / 2 : 0} />
+                <PowerLine d="M770,240 L770,260" energized={loadLive && breakers[BreakerId.Load2]} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} currentFlow={loadLive && breakers[BreakerId.Load2] ? outputAmps / 2 : 0} />
 
                 {/* --- COMPONENTS --- */}
 
-                <ComponentBox x={220} y={110} w={60} h={60} label="RECT" type="rectifier" status={components.rectifier.status} timer={components.rectifier.startTimer} onClick={onComponentClick}>
-                    <DiodeBridge size={30} color={components.rectifier.status === ComponentStatus.NORMAL ? '#22c55e' : '#94a3b8'} />
+                <ComponentBox x={220} y={110} w={60} h={60} label="RECT" type="rectifier" status={components.rectifier.status} timer={components.rectifier.startTimer} isHighlighted={highlightTarget === 'rectifier'} onClick={onComponentClick} onHover={handleHover} onLeave={handleLeave}>
+                    <DiodeBridge size={30} color={components.rectifier.status === ComponentStatus.NORMAL ? '#22c55e' : '#94a3b8'} active={components.rectifier.status === ComponentStatus.NORMAL} />
                 </ComponentBox>
+                {showThermal && (
+                    <g transform="translate(250, 182)" className="pointer-events-none">
+                        <rect x="-24" y="-9" width="48" height="16" rx="3" fill="#0f172a" stroke={getThermalColor(components.rectifier.temperature)} strokeWidth="1" />
+                        <text x="0" y="3" textAnchor="middle" fill={getThermalColor(components.rectifier.temperature)} className="text-[10px] font-mono font-bold">
+                            {components.rectifier.temperature.toFixed(0)}°C
+                        </text>
+                    </g>
+                )}
 
-                <ComponentBox x={400} y={110} w={60} h={60} label="INV" type="inverter" status={components.inverter.status} timer={components.inverter.startTimer} onClick={onComponentClick}>
-                    <IGBT size={30} color={components.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#94a3b8'} />
+                <ComponentBox x={400} y={110} w={60} h={60} label="INV" type="inverter" status={components.inverter.status} timer={components.inverter.startTimer} isHighlighted={highlightTarget === 'inverter'} onClick={onComponentClick} onHover={handleHover} onLeave={handleLeave}>
+                    <IGBT size={30} color={components.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#94a3b8'} active={components.inverter.status === ComponentStatus.NORMAL} />
                 </ComponentBox>
+                {showThermal && (
+                    <g transform="translate(430, 182)" className="pointer-events-none">
+                        <rect x="-24" y="-9" width="48" height="16" rx="3" fill="#0f172a" stroke={getThermalColor(components.inverter.temperature)} strokeWidth="1" />
+                        <text x="0" y="3" textAnchor="middle" fill={getThermalColor(components.inverter.temperature)} className="text-[10px] font-mono font-bold">
+                            {components.inverter.temperature.toFixed(0)}°C
+                        </text>
+                    </g>
+                )}
 
                 {/* Static Switch (STS) */}
-                <ComponentBox x={520} y={60} w={50} h={100} label="STS" type="staticSwitch" status={components.staticSwitch.status === 'OK' ? ComponentStatus.NORMAL : ComponentStatus.ALARM} onClick={onComponentClick}>
-                    <StaticSwitchInternal mode={components.staticSwitch.mode} />
+                <ComponentBox x={520} y={60} w={50} h={100} label="STS" type="staticSwitch" status={components.staticSwitch.status === 'OK' ? ComponentStatus.NORMAL : ComponentStatus.ALARM} isHighlighted={highlightTarget === 'staticSwitch'} onClick={onComponentClick} onHover={handleHover} onLeave={handleLeave}>
+                    <StaticSwitchInternal mode={components.staticSwitch.mode} syncStatus={components.staticSwitch.syncStatus} />
                 </ComponentBox>
 
-                {/* Battery Visual (IEC Standard) */}
-                <g transform="translate(320, 330)">
+                {/* Battery Visual (IEC Standard - Clickable for Faceplate) */}
+                <g
+                    transform="translate(320, 330)"
+                    onClick={() => onComponentClick('battery')}
+                    onMouseEnter={(e) => handleHover('battery', e)}
+                    onMouseLeave={handleLeave}
+                    className="cursor-pointer group"
+                >
                     {/* Outer Box */}
-                    <rect width="60" height="40" className="fill-slate-800 stroke-slate-500 stroke-2" />
+                    <rect width="60" height="40" rx="4" className="fill-slate-800 stroke-slate-500 group-hover:stroke-cyan-400 stroke-2 transition-colors" />
                     <text x="30" y="25" textAnchor="middle" className="fill-slate-300 text-sm font-bold opacity-0 group-hover:opacity-100 transition-opacity">BATT</text>
                     
                     {/* IEC 60617 Battery Symbol Cells */}
@@ -428,33 +583,44 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                     {/* Percentage Indicator Below Box */}
                     <rect x="5" y="45" width={50} height="5" className="fill-slate-700" />
                     <rect x="5" y="45" width={50 * (state.battery.chargeLevel / 100)} height="5" className={`${state.battery.chargeLevel < 20 ? 'fill-red-500' : 'fill-green-500'} transition-all duration-1000`} />
-                    <text x="30" y="62" textAnchor="middle" className="fill-white text-[13px] font-bold">{state.battery.chargeLevel.toFixed(0)}%</text>
+                    <text x="30" y="62" textAnchor="middle" className="fill-white text-[12px] font-bold">
+                        {state.battery.chargeLevel.toFixed(0)}%{etrMinutes !== null ? ` · ${etrMinutes}m` : ''}
+                    </text>
+                    {showThermal && (
+                        <g transform="translate(30, -10)" className="pointer-events-none">
+                            <rect x="-22" y="-9" width="44" height="15" rx="3" fill="#0f172a" stroke={getThermalColor(battery.temp)} strokeWidth="1" />
+                            <text x="0" y="2" textAnchor="middle" fill={getThermalColor(battery.temp)} className="text-[9px] font-mono font-bold">
+                                {battery.temp.toFixed(0)}°C
+                            </text>
+                        </g>
+                    )}
                 </g>
 
-                <Transformer x={340} y={80} />
-                <Transformer x={230} y={40} />
+                {/* Single Upstream Bypass Step-Down Transformer (415V -> 110V) */}
+                <Transformer x={92} y={80} />
+                <text x={92} y={108} textAnchor="middle" className="fill-amber-400/90 text-[9px] font-mono font-bold">415/110V</text>
 
                 {/* --- BREAKERS --- */}
-                <Breaker id={BreakerId.Q2} x={160} y={80} label="Q2" isOpen={!breakers[BreakerId.Q2]} isEnergized={bypassPostQ2} onClick={() => onBreakerToggle(BreakerId.Q2)} />
-                <AmpRating x={160} y={106} rating="125A" />
-                <Breaker id={BreakerId.Q1} x={160} y={140} label="Q1" isOpen={!breakers[BreakerId.Q1]} isEnergized={inputToRect} onClick={() => onBreakerToggle(BreakerId.Q1)} />
-                <AmpRating x={160} y={166} rating="125A" />
+                <Breaker id={BreakerId.Q2} x={175} y={80} label="Q2" isOpen={!breakers[BreakerId.Q2]} isEnergized={bypassPostQ2} isBlocked={blockedBreakerId === BreakerId.Q2} isHighlighted={highlightTarget === BreakerId.Q2} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Q2)} />
+                <AmpRating x={208} y={74} rating="400A" />
+                <Breaker id={BreakerId.Q1} x={175} y={140} label="Q1" isOpen={!breakers[BreakerId.Q1]} isEnergized={inputToRect} isBlocked={blockedBreakerId === BreakerId.Q1} isHighlighted={highlightTarget === BreakerId.Q1} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Q1)} />
+                <AmpRating x={175} y={176} rating="125A" />
 
                 <g>
                     <rect x={320} y={15} width={60} height={50} className="fill-amber-500/10 stroke-none" />
-                    <Breaker id={BreakerId.Q3} x={350} y={40} label="Q3" isOpen={!breakers[BreakerId.Q3]} isEnergized={q3Live} isWarning onClick={() => onBreakerToggle(BreakerId.Q3)} />
-                    <AmpRating x={350} y={23} rating="125A" />
+                    <Breaker id={BreakerId.Q3} x={350} y={40} label="Q3" isOpen={!breakers[BreakerId.Q3]} isEnergized={q3Live} isWarning locked={components.staticSwitch.mode !== 'BYPASS'} isBlocked={blockedBreakerId === BreakerId.Q3} isHighlighted={highlightTarget === BreakerId.Q3} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Q3)} />
+                    <AmpRating x={392} y={32} rating="400A" />
                 </g>
 
-                <Breaker id={BreakerId.Q4} x={620} y={110} label="Q4" isOpen={!breakers[BreakerId.Q4]} isEnergized={loadLive && breakers[BreakerId.Q4]} onClick={() => onBreakerToggle(BreakerId.Q4)} />
-                <AmpRating x={620} y={136} rating="400A" />
-                <Breaker id={BreakerId.QF1} x={350} y={290} label="QF1" vertical isOpen={!breakers[BreakerId.QF1]} isEnergized={breakers[BreakerId.QF1] && (dcBusLive || state.battery.chargeLevel > 0)} onClick={() => onBreakerToggle(BreakerId.QF1)} />
-                <AmpRating x={320} y={300} rating="400A" />
+                <Breaker id={BreakerId.Q4} x={620} y={110} label="Q4" isOpen={!breakers[BreakerId.Q4]} isEnergized={loadLive && breakers[BreakerId.Q4]} isBlocked={blockedBreakerId === BreakerId.Q4} isHighlighted={highlightTarget === BreakerId.Q4} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Q4)} />
+                <AmpRating x={620} y={146} rating="400A" />
+                <Breaker id={BreakerId.QF1} x={350} y={290} label="QF1" vertical isOpen={!breakers[BreakerId.QF1]} isEnergized={breakers[BreakerId.QF1] && (dcBusLive || state.battery.chargeLevel > 0)} isBlocked={blockedBreakerId === BreakerId.QF1} isHighlighted={highlightTarget === BreakerId.QF1} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.QF1)} />
+                <AmpRating x={320} y={295} rating="400A" />
 
-                <Breaker id={BreakerId.Load1} x={670} y={200} label="CB-L1" vertical isOpen={!breakers[BreakerId.Load1]} isEnergized={loadLive && breakers[BreakerId.Load1]} onClick={() => onBreakerToggle(BreakerId.Load1)} />
-                <AmpRating x={640} y={210} rating="400A" />
-                <Breaker id={BreakerId.Load2} x={770} y={200} label="CB-L2" vertical isOpen={!breakers[BreakerId.Load2]} isEnergized={loadLive && breakers[BreakerId.Load2]} onClick={() => onBreakerToggle(BreakerId.Load2)} />
-                <AmpRating x={740} y={210} rating="300A" />
+                <Breaker id={BreakerId.Load1} x={670} y={200} label="CB-L1" vertical isOpen={!breakers[BreakerId.Load1]} isEnergized={loadLive && breakers[BreakerId.Load1]} isBlocked={blockedBreakerId === BreakerId.Load1} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Load1)} />
+                <AmpRating x={642} y={204} rating="400A" />
+                <Breaker id={BreakerId.Load2} x={770} y={200} label="CB-L2" vertical isOpen={!breakers[BreakerId.Load2]} isEnergized={loadLive && breakers[BreakerId.Load2]} isBlocked={blockedBreakerId === BreakerId.Load2} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(BreakerId.Load2)} />
+                <AmpRating x={744} y={204} rating="300A" />
 
                 {/* --- LOAD BOXES (End of Line) --- */}
                 <LoadBox x={670} y={260} label="SERVER RACK A" isSwitchedOn={breakers[BreakerId.Load1]} isPowered={loadLive && breakers[BreakerId.Load1]} />

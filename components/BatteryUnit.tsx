@@ -16,21 +16,21 @@ export const BatteryUnit: React.FC<BatteryUnitProps> = ({ x, y, data, onClick, l
 
     return (
         <g transform={`translate(${x},${y})`} onClick={onClick} className="cursor-pointer group">
-            {/* Container - Taller to fit text */}
-            <rect x="-30" y="0" width="60" height="55" rx="4" className="fill-slate-900 stroke-slate-600 stroke-2 group-hover:stroke-slate-400 transition-colors" />
+            {/* Container */}
+            <rect x="-30" y="0" width="60" height="58" rx="4" className="fill-slate-900 stroke-slate-600 stroke-2 group-hover:stroke-slate-400 transition-colors" />
 
             {/* Header */}
-            <text x="0" y="-8" textAnchor="middle" className="fill-slate-500 text-[9px] font-bold tracking-wider">{label}</text>
+            <text x="0" y="-5" textAnchor="middle" className="fill-slate-400 text-[9px] font-bold tracking-wider">{label}</text>
 
-            {/* Cells Grid - Shifted slightly */}
-            <g transform="translate(-22, 6)">
+            {/* Cells Grid */}
+            <g transform="translate(-22, 5)">
                 {[0, 1, 2, 3].map(i => (
                     <motion.rect
                         key={i}
                         x={i * 12}
                         y={0}
                         width="8"
-                        height="24"
+                        height="20"
                         rx="1"
                         initial={{ fillOpacity: 0.2 }}
                         animate={{
@@ -42,13 +42,13 @@ export const BatteryUnit: React.FC<BatteryUnitProps> = ({ x, y, data, onClick, l
                 ))}
             </g>
 
-            {/* Percentage Text - Clearly separated below cells */}
-            <text x="0" y="42" textAnchor="middle" className="fill-white font-mono text-[11px] font-bold drop-shadow-md tracking-tighter">
+            {/* Percentage Text - Clearly above progress bar */}
+            <text x="0" y="40" textAnchor="middle" className="fill-white font-mono text-[11px] font-bold drop-shadow-md tracking-tighter">
                 {data.chargeLevel.toFixed(0)}%
             </text>
 
-            {/* Level Indicator Line - At bottom */}
-            <g transform="translate(-25, 48)">
+            {/* Level Indicator Line - Below text */}
+            <g transform="translate(-25, 49)">
                 <rect width="50" height="3" className="fill-slate-800" rx="1.5" />
                 <motion.rect
                     width="50"

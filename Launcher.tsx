@@ -74,10 +74,15 @@ const Launcher = () => {
         return () => clearTimeout(timer);
     }, []);
 
-    // --- BOOT SCREEN (Kept for "Wow" factor) ---
+    // --- BOOT SCREEN (Click or press any key to skip) ---
     if (mode === 'BOOT') {
         return (
-            <div className="flex h-screen w-screen bg-[#020617] items-center justify-center overflow-hidden font-mono selection:bg-cyan-500/30">
+            <div
+                onClick={() => setMode('SELECT')}
+                onKeyDown={() => setMode('SELECT')}
+                tabIndex={0}
+                className="flex h-screen w-screen bg-[#020617] items-center justify-center overflow-hidden font-mono selection:bg-cyan-500/30 cursor-pointer outline-none"
+            >
                 <div className="w-96 relative z-10">
                     <div className="flex justify-between text-xs text-cyan-500 mb-2 font-bold tracking-widest">
                         <span>BIOS CHECK... OK</span>
@@ -94,6 +99,9 @@ const Launcher = () => {
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.0 }}>&gt; LOADING ASSETS (220V DC_BUS)...</motion.div>
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.5 }}>&gt; INITIALIZING UI LAYER...</motion.div>
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.2 }} className="text-green-500 font-bold">&gt; SYSTEM READY.</motion.div>
+                    </div>
+                    <div className="mt-6 text-center text-[10px] text-slate-600 tracking-widest uppercase">
+                        Click anywhere to skip
                     </div>
                 </div>
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-cyan-900/20 via-[#020617] to-[#020617]"></div>

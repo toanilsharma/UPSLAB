@@ -10,10 +10,12 @@ interface ProcedurePanelProps {
   completed: boolean;
   failedReason: string | null;
   mistakeCount: number;
+  examMode?: boolean;
+  onToggleExamMode?: () => void;
 }
 
 export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
-  procedure, currentStepIndex, state, onNextStep, onSelectProcedure, completed, failedReason, mistakeCount
+  procedure, currentStepIndex, state, onNextStep, onSelectProcedure, completed, failedReason, mistakeCount, examMode = false, onToggleExamMode
 }) => {
   const activeStepRef = useRef<HTMLDivElement>(null);
 
@@ -66,7 +68,18 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
       <div className="p-4 bg-slate-800 border-b border-slate-700">
         <div className="flex justify-between items-center mb-2">
           <h2 className="font-bold text-blue-400">{procedure.id.toUpperCase()}</h2>
-          <button onClick={() => onSelectProcedure('')} className="text-xs text-slate-400 hover:text-white underline">EXIT</button>
+          <div className="flex items-center gap-2">
+            {onToggleExamMode && (
+              <button
+                onClick={onToggleExamMode}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded border transition-colors ${examMode ? 'bg-purple-900/70 border-purple-400 text-purple-200' : 'bg-cyan-900/50 border-cyan-500/50 text-cyan-300'}`}
+                title="Guided Mode shows hints & target highlights; Exam Mode hides all hints"
+              >
+                {examMode ? '🎓 EXAM' : '💡 GUIDED'}
+              </button>
+            )}
+            <button onClick={() => onSelectProcedure('')} className="text-xs text-slate-400 hover:text-white underline">EXIT</button>
+          </div>
         </div>
         <div className="flex justify-between items-start">
           <p className="text-sm text-slate-300 w-3/4">{procedure.description}</p>
@@ -94,7 +107,7 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
                 <span className={`text-sm font-semibold ${isCurrent ? 'text-white' : 'text-slate-400'}`}>Step {step.id}</span>
               </div>
               <p className="text-sm text-slate-300 ml-8">{step.description}</p>
-              {isCurrent && step.hint && (
+              {isCurrent && step.hint && !examMode && (
                 <div className="mt-2 ml-8 text-xs text-blue-300 italic">Hint: {step.hint}</div>
               )}
             </div>
@@ -105,8 +118,13 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
           <div className="p-4 bg-green-900/50 border border-green-500 rounded text-center">
             <h3 className="text-lg font-bold text-green-400">PROCEDURE COMPLETE</h3>
             <p className="text-sm text-green-200">System is stable in desired configuration.</p>
-            <div className="mt-2 text-sm">Final Score: <span className={mistakeCount === 0 ? 'text-green-300 font-bold' : 'text-yellow-300'}>{mistakeCount === 0 ? 'PERFECT' : `${mistakeCount} ERRORS`}</span></div>
-            <button onClick={() => onSelectProcedure('')} className="mt-2 bg-green-700 px-4 py-1 rounded hover:bg-green-600 text-sm font-bold">Return to Menu</button>
+            <div className="mt-2 text-xs font-mono text-slate-300">Mode: <span className="font-bold text-white">{examMode ? 'EXAM CERTIFICATION' : 'GUIDED TRAINING'}</span></div>
+            <div className="mt-1 text-sm">
+              Grade: <span className={mistakeCount === 0 ? 'text-green-300 font-bold' : mistakeCount <= 2 ? 'text-yellow-300 font-bold' : 'text-red-300 font-bold'}>
+                {mistakeCount === 0 ? 'GRADE A (PERFECT)' : mistakeCount <= 2 ? `GRADE B (${mistakeCount} ERRORS)` : `NEEDS REVIEW (${mistakeCount} ERRORS)`}
+              </span>
+            </div>
+            <button onClick={() => onSelectProcedure('')} className="mt-3 bg-green-700 px-4 py-1.5 rounded hover:bg-green-600 text-sm font-bold">Return to Menu</button>
           </div>
         )}
 
@@ -123,9 +141,9 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
         <button
           disabled={!isStepValid || completed || !!failedReason}
           onClick={onNextStep}
-          className={`w-full py-3 rounded font-bold transition-all ${isStepValid ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700 text-slate-500 cursor-not-allowed'}`}
+          className={`w-full py-3 rounded font-bold transition-all ${isStepValid ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/30 animate-pulse' : 'bg-slate-700 text-slate-500 cursor-not-allowed'}`}
         >
-          {isStepValid ? 'CONFIRM STEP & PROCEED' : 'AWAITING ACTION...'}
+          {isStepValid ? '✓ STEP VALIDATED — CLICK NEXT' : 'AWAITING ACTION...'}
         </button>
       </div>
     </div>

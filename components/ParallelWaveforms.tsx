@@ -10,6 +10,8 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
     const inputCanvasRef = useRef<HTMLCanvasElement>(null);
     const outputCanvasRef = useRef<HTMLCanvasElement>(null);
     const timeRef = useRef(0);
+    const stateRef = useRef(state);
+    stateRef.current = state;
 
     useEffect(() => {
         const inputCanvas = inputCanvasRef.current;
@@ -93,30 +95,24 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             ctx.globalAlpha = 1.0;
         };
 
-        const drawMetrics = (ctx: CanvasRenderingContext2D, w: number, h: number, voltage: number, freq: number, thd: number, color: string, label: string) => {
-             // HUD Style Overlay
-             
-             // Top Right: Label
+        const drawMetrics = (ctx: CanvasRenderingContext2D, w: number, _h: number, voltage: number, freq: number, thd: number, color: string, label: string) => {
+             // Top Left: Channel Label
              ctx.fillStyle = color;
-             ctx.font = 'bold 16px monospace';
-             ctx.textAlign = 'right';
-             ctx.fillText(label, w - 8, 20);
+             ctx.font = 'bold 11px monospace';
+             ctx.textAlign = 'left';
+             ctx.fillText(label, 8, 15);
 
-             // Bottom Right: Live Values
+             // Top Right: Live Values
              ctx.textAlign = 'right';
-             ctx.fillStyle = '#cbd5e1'; // Slate-300
-             ctx.font = 'bold 14px monospace';
-             
-             const vText = `${voltage.toFixed(0)}V`;
-             const fText = `${freq.toFixed(1)}Hz`;
-             const thdText = `THD ${thd.toFixed(1)}%`;
-             
-             ctx.fillText(vText, w - 8, h - 44);
-             ctx.fillText(fText, w - 8, h - 26);
-             ctx.fillText(thdText, w - 8, h - 8);
+             ctx.fillStyle = '#cbd5e1';
+             ctx.font = 'bold 11px monospace';
+             ctx.fillText(`${voltage.toFixed(0)}V  ${freq.toFixed(1)}Hz`, w - 8, 15);
+             ctx.fillStyle = thd > 3 ? '#fbbf24' : '#4ade80';
+             ctx.fillText(`THD ${thd.toFixed(1)}%`, w - 8, 28);
         };
 
         const draw = () => {
+            const s = stateRef.current;
             timeRef.current -= 0.2;
 
             // INPUT
@@ -124,12 +120,12 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             const ih = inputCanvas.height = inputCanvas.parentElement?.clientHeight || 100;
             drawGrid(inputCtx, iw, ih);
 
-            const utilVoltage = state.voltages.utilityInput;
+            const utilVoltage = s.voltages.utilityInput;
             const utilAmp = utilVoltage > 50 ? (ih / 2) * 0.7 : 0; 
-            const inputTHD = utilVoltage > 50 ? calculateTHD([0.15, 0.10]) : 0;
+            const inputTHD = utilVoltage > 50 ? 5.6 : 0;
             
             drawDistortedWave(inputCtx, ih / 2, utilAmp, '#f59e0b', timeRef.current, true);
-            drawMetrics(inputCtx, iw, ih, utilVoltage, state.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
+            drawMetrics(inputCtx, iw, ih, utilVoltage, s.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
 
             // OUTPUT
             const ow = outputCanvas.width = outputCanvas.parentElement?.clientWidth || 200;
@@ -137,30 +133,30 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             drawGrid(outputCtx, ow, oh);
 
             // Parallel Logic: Clean if either inverter is active AND not on bypass
-            const m1OnBypass = state.modules.module1.staticSwitch.mode === 'BYPASS';
-            const m2OnBypass = state.modules.module2.staticSwitch.mode === 'BYPASS';
+            const m1OnBypass = s.modules.module1.staticSwitch.mode === 'BYPASS';
+            const m2OnBypass = s.modules.module2.staticSwitch.mode === 'BYPASS';
             const anyOnBypass = m1OnBypass || m2OnBypass; // In parallel, if one is bypass, system is commonly bypass or segmented
             
-            const m1Active = state.modules.module1.inverter.status === ComponentStatus.NORMAL;
-            const m2Active = state.modules.module2.inverter.status === ComponentStatus.NORMAL;
+            const m1Active = s.modules.module1.inverter.status === ComponentStatus.NORMAL;
+            const m2Active = s.modules.module2.inverter.status === ComponentStatus.NORMAL;
             const anyInverterActive = m1Active || m2Active;
 
             const outputIsClean = anyInverterActive && !anyOnBypass;
             
-            const loadVoltage = state.voltages.loadBus;
+            const loadVoltage = s.voltages.loadBus;
             const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
-            const outputTHD = outputIsClean ? 1.2 : inputTHD;
+            const outputTHD = loadVoltage > 50 ? (outputIsClean ? 1.5 : inputTHD) : 0;
             const outputColor = outputIsClean ? '#22c55e' : '#f59e0b';
 
             drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean);
-            drawMetrics(outputCtx, ow, oh, loadVoltage, state.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
+            drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
 
             animationId = requestAnimationFrame(draw);
         };
 
         draw();
         return () => cancelAnimationFrame(animationId);
-    }, [state]);
+    }, []);
 
    return (
         <div className="bg-slate-900 border border-slate-700/50 rounded-md p-1.5 h-32 flex flex-col shadow-lg"> {/* Compact Height: h-32 (128px) */}

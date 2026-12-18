@@ -38,6 +38,7 @@ export enum UPSCommand {
   RETURN_MAINT = 'CMD_RETURN_FROM_MAINT',
   EPO = 'CMD_EPO',
   ACK_ALARM = 'CMD_ACK_ALARM',
+  FAULT_RESET = 'CMD_FAULT_RESET',
   RECT_BOOST = 'CMD_RECT_BOOST',
   RECT_BOOST_OFF = 'CMD_RECT_BOOST_OFF'
 }
@@ -109,6 +110,13 @@ export interface SimulationState {
     dcLinkCapacitorFailure: boolean;  // IEC 62040-3: DC bus ripple/instability
     groundFault: boolean;             // IEEE 142: Ground fault detection
     syncDrift: boolean;               // IEC 62040-3: Frequency out of VFI tolerance
+  };
+  // Plant & Load Lab Controls
+  controls?: {
+    loadScalePct: number;   // 20-130%
+    nonLinearLoad: boolean; // Linear vs Non-linear IT load
+    gensetMode: boolean;    // Utility Grid vs Diesel Genset
+    ecoMode: boolean;       // VFI vs ECO high-efficiency mode
   };
   // timestamp for physics delta calculations
   lastTick: number;

@@ -6,13 +6,13 @@ import { Activity, Zap, BarChart3, Shield, Thermometer } from 'lucide-react';
 
 // Enhanced Metric Card for Phase 1
 const MetricCard = ({ label, value, icon, subValue, color = "text-cyan-400" }: any) => (
-    <div className="flex flex-col bg-slate-950/50 border border-slate-800 rounded px-3 py-1 min-w-[120px]">
-        <div className="flex items-center gap-2 mb-1">
+    <div className="flex flex-col bg-slate-950/50 border border-slate-800 rounded px-2 py-0.5 min-w-[85px]">
+        <div className="flex items-center gap-1 mb-0.5">
             <span className="text-slate-500">{icon}</span>
-            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{label}</span>
+            <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">{label}</span>
         </div>
-        <div className={`text-sm font-mono font-black ${color}`}>{value}</div>
-        <div className="text-[10px] text-slate-600 font-medium">{subValue}</div>
+        <div className={`text-xs font-mono font-black ${color}`}>{value}</div>
+        <div className="text-[9px] text-slate-500 font-medium">{subValue}</div>
     </div>
 );
 
@@ -34,14 +34,14 @@ const DigitalMeter = ({ label, value, unit, min, max, alertLow, alertHigh, small
     const pct = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
 
     return (
-        <div className={`flex flex-col bg-slate-950 border ${borderColor} ${bgGlow} rounded p-2 ${small ? 'min-w-[80px]' : 'min-w-[100px]'} relative overflow-hidden transition-all duration-300`}>
-            <div className="text-[11px] text-slate-400 font-bold tracking-widest uppercase mb-1 truncate">{label}</div>
+        <div className={`flex flex-col bg-slate-950 border ${borderColor} ${bgGlow} rounded px-2 py-1 ${small ? 'min-w-[68px]' : 'min-w-[78px]'} relative overflow-hidden transition-all duration-300`}>
+            <div className="text-[9px] text-slate-400 font-bold tracking-wider uppercase mb-0.5 truncate">{label}</div>
 
-            <div className="flex items-baseline gap-1 z-10">
-                <span className={`${small ? 'text-lg' : 'text-2xl'} font-mono font-black ${statusColor} leading-none`}>
+            <div className="flex items-baseline gap-0.5 z-10">
+                <span className={`${small ? 'text-base' : 'text-lg'} font-mono font-black ${statusColor} leading-none`}>
                     {value.toFixed(0)}
                 </span>
-                <span className="text-[11px] text-slate-500 font-bold">{unit}</span>
+                <span className="text-[10px] text-slate-500 font-bold">{unit}</span>
             </div>
 
             {/* Progress Bar Background */}

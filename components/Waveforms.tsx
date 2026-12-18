@@ -11,6 +11,8 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
     const outputCanvasRef = useRef<HTMLCanvasElement>(null);
     const timeRef = useRef(0);
     const transientRef = useRef(0);
+    const stateRef = useRef(state);
+    stateRef.current = state;
 
     const prevLoadVoltage = useRef(state.voltages.loadBus);
     const prevSource = useRef(state.components.staticSwitch.mode);
@@ -70,7 +72,7 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             return Math.sqrt(sumSquares) / fundamental * 100;
         };
 
-        const drawDistortedWave = (ctx: CanvasRenderingContext2D, offsetY: number, amplitude: number, color: string, time: number, distorted: boolean) => {
+        const drawDistortedWave = (ctx: CanvasRenderingContext2D, offsetY: number, amplitude: number, color: string, time: number, distorted: boolean, dcRipple: boolean = false) => {
             const w = ctx.canvas.width;
             ctx.beginPath();
             ctx.strokeStyle = color;
@@ -100,6 +102,11 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
                         // Clean Sine
                         y += (Math.random() - 0.5) * 0.5;
                     }
+
+                    // 100Hz DC Link Capacitor failure ripple modulation
+                    if (dcRipple) {
+                        y *= (1 + Math.sin((x * freq * 2) + time * 2) * 0.18);
+                    }
                     
                     // Apply transient if needed
                     if (transientRef.current > 0) {
@@ -126,30 +133,24 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             ctx.globalAlpha = 1.0;
         };
 
-        const drawMetrics = (ctx: CanvasRenderingContext2D, w: number, h: number, voltage: number, freq: number, thd: number, color: string, label: string) => {
-             // HUD Style Overlay
-             
-             // Top Right: Label
+        const drawMetrics = (ctx: CanvasRenderingContext2D, w: number, _h: number, voltage: number, freq: number, thd: number, color: string, label: string) => {
+             // Top Left: Channel Label (never collides with right metrics)
              ctx.fillStyle = color;
-             ctx.font = 'bold 16px monospace';
-             ctx.textAlign = 'right';
-             ctx.fillText(label, w - 8, 20);
+             ctx.font = 'bold 11px monospace';
+             ctx.textAlign = 'left';
+             ctx.fillText(label, 8, 15);
 
-             // Bottom Right: Live Values
+             // Top Right: Live Values
              ctx.textAlign = 'right';
-             ctx.fillStyle = '#cbd5e1'; // Slate-300
-             ctx.font = 'bold 14px monospace';
-             
-             const vText = `${voltage.toFixed(0)}V`;
-             const fText = `${freq.toFixed(1)}Hz`;
-             const thdText = `THD ${thd.toFixed(1)}%`;
-             
-             ctx.fillText(vText, w - 8, h - 44);
-             ctx.fillText(fText, w - 8, h - 26);
-             ctx.fillText(thdText, w - 8, h - 8);
+             ctx.fillStyle = '#cbd5e1';
+             ctx.font = 'bold 11px monospace';
+             ctx.fillText(`${voltage.toFixed(0)}V  ${freq.toFixed(1)}Hz`, w - 8, 15);
+             ctx.fillStyle = thd > 3 ? '#fbbf24' : '#4ade80';
+             ctx.fillText(`THD ${thd.toFixed(1)}%`, w - 8, 28);
         };
 
         const draw = () => {
+            const s = stateRef.current;
             // Decay transient
             if (transientRef.current > 0.5) {
                 transientRef.current *= 0.90;
@@ -164,34 +165,34 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             const ih = inputCanvas.height = inputCanvas.parentElement?.clientHeight || 100;
             drawGrid(inputCtx, iw, ih);
 
-            const utilVoltage = state.voltages.utilityInput;
+            const utilVoltage = s.voltages.utilityInput;
             // Scale amplitude to fit canvas height (approx 80% of half-height)
             const utilAmp = utilVoltage > 50 ? (ih / 2) * 0.7 : 0; 
-            const inputTHD = utilVoltage > 50 ? calculateTHD([0.15, 0.10]) : 0;
+            const inputTHD = utilVoltage > 50 ? (s.controls?.nonLinearLoad ?? true ? 5.8 : 4.2) : 0;
             
             drawDistortedWave(inputCtx, ih / 2, utilAmp, '#f59e0b', timeRef.current, true);
-            drawMetrics(inputCtx, iw, ih, utilVoltage, state.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
+            drawMetrics(inputCtx, iw, ih, utilVoltage, s.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
 
             // OUTPUT CANVAS
             const ow = outputCanvas.width = outputCanvas.parentElement?.clientWidth || 200;
             const oh = outputCanvas.height = outputCanvas.parentElement?.clientHeight || 100;
             drawGrid(outputCtx, ow, oh);
 
-            const outputIsClean = (state.components.staticSwitch.mode !== 'BYPASS') && (state.components.inverter.status === ComponentStatus.NORMAL);
-            const loadVoltage = state.voltages.loadBus;
+            const outputIsClean = (s.components.staticSwitch.mode !== 'BYPASS') && (s.components.inverter.status === ComponentStatus.NORMAL);
+            const loadVoltage = s.voltages.loadBus;
             const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
-            const outputTHD = outputIsClean ? 1.2 : inputTHD;
+            const outputTHD = loadVoltage > 50 ? (outputIsClean ? (s.controls?.nonLinearLoad ? 1.8 : 1.1) : inputTHD) : 0;
             const outputColor = outputIsClean ? '#22c55e' : '#f59e0b'; // Green or Amber
 
-            drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean);
-            drawMetrics(outputCtx, ow, oh, loadVoltage, state.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
+            drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean, s.faults.dcLinkCapacitorFailure);
+            drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
 
             animationId = requestAnimationFrame(draw);
         };
 
         draw();
         return () => cancelAnimationFrame(animationId);
-    }, [state]);
+    }, []);
 
     return (
         <div className="bg-slate-900 border border-slate-700/50 rounded-md p-1.5 h-32 flex flex-col shadow-lg"> {/* Compact Height: h-32 (128px) */}

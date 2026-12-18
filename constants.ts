@@ -81,6 +81,12 @@ export const INITIAL_STATE: SimulationState = {
     groundFault: false,
     syncDrift: false,
   },
+  controls: {
+    loadScalePct: 100,
+    nonLinearLoad: true,
+    gensetMode: false,
+    ecoMode: false,
+  },
   lastTick: 0,
   upsMode: UPSMode.ONLINE,
 };

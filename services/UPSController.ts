@@ -378,6 +378,24 @@ export class UPSController {
                 logMsg = 'COMMAND: Alarms Acknowledged';
                 break;
 
+            case UPSCommand.FAULT_RESET:
+                let resetCount = 0;
+                if (next.components.rectifier.status === ComponentStatus.FAULT) {
+                    next.components.rectifier.status = ComponentStatus.OFF;
+                    resetCount++;
+                }
+                if (next.components.inverter.status === ComponentStatus.FAULT) {
+                    next.components.inverter.status = ComponentStatus.OFF;
+                    resetCount++;
+                }
+                if (next.upsMode === UPSMode.FAULT_LOCKOUT || next.upsMode === UPSMode.EMERGENCY_SHUTDOWN) {
+                    next.upsMode = next.components.staticSwitch.mode === 'BYPASS' && next.breakers.Q2 && next.voltages.bypassInput > 400
+                        ? UPSMode.STATIC_BYPASS
+                        : UPSMode.OFF;
+                }
+                logMsg = resetCount > 0 ? 'COMMAND: Faults Reset (Ready for Start)' : 'COMMAND: Alarms Acknowledged';
+                break;
+
             case UPSCommand.RECT_BOOST:
                 if (next.components.rectifier.status === ComponentStatus.NORMAL) {
                     next.components.rectifier.boostCharge = true;

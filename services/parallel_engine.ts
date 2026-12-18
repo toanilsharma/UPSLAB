@@ -275,7 +275,9 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
     // --- PHASE & SYNC PHYSICS (Phase 3) ---
     const dt = 0.2; // 200ms
-    s.voltages.bypassPhase = (s.voltages.bypassPhase + (s.frequencies.utility * 360 * dt)) % 360;
+    const VISUAL_ROTATION_DEG = 18;
+    const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
+    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((s.frequencies.utility - 50.0) * 360 * dt));
 
     const processSync = (module: UPSModuleState) => {
         const bypassAvailable = s.voltages.bypassInput > 400;
@@ -296,7 +298,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     processSync(s.modules.module2);
     
     // Update system load phase (Simplified: follows utility if bypass, else follows master inverter)
-    s.voltages.loadPhase = (s.voltages.loadPhase + (s.frequencies.load * 360 * dt)) % 360;
+    s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
 
     // Determine active modules and bypass status
     const m1Active = s.modules.module1.inverter.status === ComponentStatus.NORMAL && s.breakers[ParallelBreakerId.Q4_1] && !s.modules.module1.staticSwitch.isIsolated;
@@ -387,8 +389,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const m2Maintenance = s.breakers[ParallelBreakerId.Q3_2];
 
     if (m1Maintenance || m2Maintenance) {
-        // SYSTEM ON MAINTENANCE BYPASS
-        s.voltages.loadBus = utilityInput;
+        // SYSTEM ON MAINTENANCE BYPASS (415V -> 110V bypass transformer)
+        s.voltages.loadBus = utilityInput * (110 / 415);
         s.modules.module1.inverter.loadPct = 0;
         s.modules.module2.inverter.loadPct = 0;
         s.modules.module1.rectifier.loadPct = 5;
@@ -407,11 +409,11 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
             // AUTOMATIC LOAD BALANCING WITH REDUNDANCY
             const ampsPerModule = totalLoadAmps / activeCount;
 
-            // Module 1 Load Assignment with Efficiency Curve
+            // Module 1 Load Assignment with Efficiency Curve (100kW @ 110V 3-phase PF 0.9 = 583.2A rated)
+            const MODULE_RATED_AMPS = 583.2;
             if (sources.includes('M1')) {
-                // Rated capacity ~155A for 100kW module
-                s.modules.module1.inverter.loadPct = Math.min(100, (ampsPerModule / 155) * 100);
-                s.modules.module1.rectifier.loadPct = (ampsPerModule / 155) * 100;
+                s.modules.module1.inverter.loadPct = Math.min(100, (ampsPerModule / MODULE_RATED_AMPS) * 100);
+                s.modules.module1.rectifier.loadPct = (ampsPerModule / MODULE_RATED_AMPS) * 100;
 
                 // Inverter Efficiency Curve
                 const loadFactor = s.modules.module1.inverter.loadPct / 100;
@@ -440,8 +442,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
             // Module 2 Load Assignment with Efficiency Curve
             if (sources.includes('M2')) {
-                s.modules.module2.inverter.loadPct = Math.min(100, (ampsPerModule / 155) * 100);
-                s.modules.module2.rectifier.loadPct = (ampsPerModule / 155) * 100;
+                s.modules.module2.inverter.loadPct = Math.min(100, (ampsPerModule / MODULE_RATED_AMPS) * 100);
+                s.modules.module2.rectifier.loadPct = (ampsPerModule / MODULE_RATED_AMPS) * 100;
 
                 // Inverter Efficiency Curve
                 const loadFactor = s.modules.module2.inverter.loadPct / 100;
@@ -474,8 +476,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
             const m2BypassActive = bypass2Available && s.modules.module2.staticSwitch.mode === 'BYPASS' && s.breakers[ParallelBreakerId.Q4_2];
 
             if (m1BypassActive || m2BypassActive) {
-                // On bypass mode
-                s.voltages.loadBus = utilityInput;
+                // On bypass mode (415V -> 110V bypass transformer)
+                s.voltages.loadBus = utilityInput * (110 / 415);
                 s.modules.module1.inverter.loadPct = 0;
                 s.modules.module2.inverter.loadPct = 0;
             } else {

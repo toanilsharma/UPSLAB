@@ -97,6 +97,15 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     const b = s.breakers;
 
+    // --- 0. GENSET / UTILITY SOURCE DYNAMICS ---
+    if (s.controls?.gensetMode && s.voltages.utilityInput > 0) {
+        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35; // ±0.35Hz genset governor hunt
+        s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
+        s.voltages.bypassInput = s.voltages.utilityInput;
+    } else if (!s.controls?.gensetMode && s.voltages.utilityInput > 400) {
+        s.frequencies.utility = 50.0;
+    }
+
     // --- 1. INPUT STAGE ---
     const utilityLive = s.voltages.utilityInput > 400; // 400V system
 
@@ -290,10 +299,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     // Inverter harmonics and PF
-    const isLoadNonLinear = s.breakers[BreakerId.Load1]; // Assume Load 1 (Server Rack) is non-linear
+    const isLoadNonLinear = s.controls?.nonLinearLoad ?? s.breakers[BreakerId.Load1];
     s.components.inverter.thd = calculateTHD(s.components.inverter.loadPct, isLoadNonLinear);
-    s.components.inverter.pf = 0.85 + (s.components.inverter.loadPct / 100) * 0.1; 
-    s.components.inverter.kva = (s.components.inverter.loadPct * 120 * 110 / 1000) / s.components.inverter.pf;
+    s.components.inverter.pf = 0.85 + (s.components.inverter.loadPct / 100) * 0.1;
 
     // --- THERMAL FOLD-BACK (DERATING) ---
     // If Inverter temp > 90°C, start limiting max output power to protect electronics
@@ -311,10 +319,11 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     const bypassAvailable = s.voltages.bypassInput > 400; // 400V system
     const q2Closed = b[BreakerId.Q2];
     
-    // Update Phase Angles (0-360 degrees)
-    // Formula: Angle = (Angle + (Frequency * 360 * DeltaTime)) % 360
+    // Update Phase Angles (0-360 degrees) with visual synchroscope rotation + frequency slip
     const dt = 0.2; // 200ms tick
-    s.voltages.bypassPhase = (s.voltages.bypassPhase + (s.frequencies.utility * 360 * dt)) % 360;
+    const VISUAL_ROTATION_DEG = 18; // Smooth 90 deg/sec reference rotation
+    const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
+    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((s.frequencies.utility - 50.0) * 360 * dt));
     
     // Inverter PLL / Tracking Logic
     let targetFreq = 50.0;
@@ -327,7 +336,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     if (s.frequencies.inverter < targetFreq) s.frequencies.inverter += freqStep;
     if (s.frequencies.inverter > targetFreq) s.frequencies.inverter -= freqStep;
 
-    s.voltages.inverterPhase = (s.voltages.inverterPhase + (s.frequencies.inverter * 360 * dt)) % 360;
+    s.voltages.inverterPhase = normalizeDeg(s.voltages.inverterPhase + VISUAL_ROTATION_DEG + ((s.frequencies.inverter - 50.0) * 360 * dt));
 
     // Calculate Sync Error (Phase Displacement)
     let syncError = Math.abs(s.voltages.inverterPhase - s.voltages.bypassPhase);
@@ -342,25 +351,30 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     const inverterReady = s.components.inverter.status === ComponentStatus.NORMAL && s.components.inverter.voltageOut > 99;
 
-    // AUTO-TRANSFER LOGIC
+    // AUTO-TRANSFER LOGIC (including ECO Mode)
+    const ecoActive = Boolean(s.controls?.ecoMode);
     if (s.components.staticSwitch.mode === 'INVERTER') {
         // Failover Conditions
         if (!inverterReady && bypassAvailable) {
             s.components.staticSwitch.mode = 'BYPASS';
             s.alarms.push('AUTO-TRANSFER: INV FAIL');
+        } else if (ecoActive && bypassAvailable && q2Closed && syncError < 5 && !s.faults.syncDrift) {
+            // ECO Mode: run on high-efficiency bypass while inverter stays hot-standby
+            s.components.staticSwitch.mode = 'BYPASS';
         }
     } else {
         // AUTO-RETRANSFER Logic
         // Only if: Inverter Good AND Sync Good AND Not Forced AND Sync Error Low
         // Block if sync drift fault is active (IEC 62040-3 VFI tolerance violation)
         const freqInTolerance = Math.abs(s.frequencies.inverter - 50.0) <= 0.25; // ±0.5%
-        if (inverterReady && syncError < 5 && !s.components.staticSwitch.forceBypass && freqInTolerance) {
-            // Simulating a "Wait time" could go here, but instant for now
+        const ecoMustExit = ecoActive && (!bypassAvailable || !q2Closed || s.faults.syncDrift);
+        if (inverterReady && syncError < 5 && !s.components.staticSwitch.forceBypass && freqInTolerance && (!ecoActive || ecoMustExit)) {
             s.components.staticSwitch.mode = 'INVERTER';
         }
     }
 
-    // Calculate STS Output
+    // Calculate STS Output (with 415V -> 110V Bypass Isolation Transformer ratio)
+    const BYPASS_XFMR_RATIO = 110 / 415;
     let outputV = 0;
     let sourceUsed = 'NONE';
 
@@ -368,7 +382,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         outputV = s.components.inverter.voltageOut;
         sourceUsed = 'INVERTER';
     } else {
-        outputV = (bypassAvailable && q2Closed) ? s.voltages.bypassInput : 0;
+        outputV = (bypassAvailable && q2Closed) ? s.voltages.bypassInput * BYPASS_XFMR_RATIO : 0;
         sourceUsed = 'BYPASS';
     }
 
@@ -376,9 +390,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     const q3Closed = b[BreakerId.Q3];
     const q4Closed = b[BreakerId.Q4];
 
-    // Maintenance Bypass Override
+    // Maintenance Bypass Override (fed through Q3 isolation transformer 415V -> 110V)
     if (q3Closed && s.voltages.utilityInput > 0) {
-        outputV = Math.max(outputV, s.voltages.utilityInput);
+        outputV = Math.max(outputV, s.voltages.utilityInput * BYPASS_XFMR_RATIO);
     }
 
     // Load Bus Logic
@@ -388,18 +402,20 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         s.voltages.loadBus = outputV;
     }
 
-    // Load Calculation
-    const load1 = b[BreakerId.Load1] ? 60 : 0; // Load A is bigger
-    const load2 = b[BreakerId.Load2] ? 40 : 0;
+    // Load Calculation (scaled by Plant & Load Lab slider)
+    const loadScale = (s.controls?.loadScalePct ?? 100) / 100;
+    const load1 = b[BreakerId.Load1] ? 60 * loadScale : 0; // Load A is bigger
+    const load2 = b[BreakerId.Load2] ? 40 * loadScale : 0;
     const totalLoadAmps = (s.voltages.loadBus > 90) ? (load1 + load2) : 0;
 
     s.currents.output = totalLoadAmps;
     
-    // Calculate total system reactive power (kVAr)
+    // Calculate total system reactive power (kVAr) and unified Apparent Power (kVA)
     const totalKW = (totalLoadAmps * s.voltages.loadBus * Math.sqrt(3)) / 1000;
     const sysPF = s.components.inverter.pf || 0.9;
-    const totalKVA = totalKW / sysPF;
-    s.currents.kvar = Math.sqrt(Math.pow(totalKVA, 2) - Math.pow(totalKW, 2));
+    const totalKVA = sysPF > 0 ? totalKW / sysPF : 0;
+    s.currents.kvar = Math.sqrt(Math.max(0, Math.pow(totalKVA, 2) - Math.pow(totalKW, 2)));
+    s.components.inverter.kva = totalKVA;
 
     // --- 6. THERMAL & EFFICIENCY PHYSICS ---
     let invLoad = 0;
@@ -517,29 +533,4 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     return s;
-};
-
-export const checkInterlock = (actionType: string, target: string, value: any, state: SimulationState): { allowed: boolean; reason?: string } => {
-    // Mechanical Interlock: Q3 vs Static Switch
-    if (actionType === 'BREAKER' && target === BreakerId.Q3 && value === true) {
-        if (state.components.staticSwitch.mode !== 'BYPASS' && state.components.inverter.status === ComponentStatus.NORMAL) {
-            return { allowed: false, reason: 'INTERLOCK: STS must be in BYPASS before closing Maint. Bypass.' };
-        }
-    }
-
-    // Safety: Prevent paralleling Inverter and Maintenance Bypass
-    if (actionType === 'BREAKER' && target === BreakerId.Q4 && value === true) {
-        if (state.breakers[BreakerId.Q3] && state.components.staticSwitch.mode === 'INVERTER') {
-            return { allowed: false, reason: 'INTERLOCK: Cannot close Output Breaker while Q3 is closed and Inverter is Active.' };
-        }
-    }
-
-    // Warning: Load Drop
-    if (actionType === 'BREAKER' && target === BreakerId.Q4 && value === false) {
-        if (!state.breakers[BreakerId.Q3] && state.voltages.loadBus > 0) {
-            return { allowed: true, reason: 'WARNING: Opening Q4 will drop the Critical Load!' };
-        }
-    }
-
-    return { allowed: true };
 };

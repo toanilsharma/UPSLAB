@@ -31,16 +31,29 @@ const AmpRating = ({ x, y, rating }: { x: number; y: number; rating: string }) =
     </text>
 );
 
-// Power Line with Animation and Harmonic Noise (Phase 1)
-const PowerLine = ({ d, energized, warning = false, thick = false, currentFlow = 0, reverse = false, thd = 0 }: any) => {
+// Bypass Transformer Symbol (415V -> 110V)
+const Transformer = ({ x, y }: { x: number; y: number }) => (
+    <g transform={`translate(${x}, ${y})`} stroke="#f59e0b" strokeWidth="2" fill="#020617">
+        <circle cx="-8" cy="0" r="9" />
+        <circle cx="8" cy="0" r="9" />
+    </g>
+);
+
+// Power Line with Voltage-Level Color, Flow-vs-No-Flow Differentiation, and Harmonic Noise
+const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick = false, currentFlow = 0, reverse = false, thd = 0 }: any) => {
+    const isFlowing = energized && currentFlow > 0;
+    const levelColorMap: Record<string, string> = {
+        '415V': '#38bdf8',
+        'BYP': '#f59e0b',
+        '225DC': '#eab308',
+        '110V': '#22c55e',
+    };
     const baseColor = energized
-        ? (warning ? '#f59e0b' : '#22c55e')  // Amber for bypass, Green for normal
-        : '#ffffff';  // White when de-energized
+        ? (warning ? '#f59e0b' : (levelColorMap[voltageLevel] || '#22c55e'))
+        : '#64748b';
 
-    const baseOpacity = energized ? 1 : 0.15; // Dim white
-    const strokeWidth = thick ? 6 : 4;
-
-    const isFlowing = energized;
+    const baseOpacity = energized ? (isFlowing ? 1.0 : 0.42) : 0.18;
+    const strokeWidth = isFlowing ? (thick ? 5.5 : 3.5) : (energized ? (thick ? 3.5 : 2.5) : 2.5);
     const flowColor = '#ffffff';
 
     // Speed
@@ -391,16 +404,15 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
             />
 
             {/* Increased ViewBox Height to prevent bottom clipping after spacing adjustments */}
-            <svg viewBox="0 0 900 520" className="w-full h-full min-w-[900px]">
+            <svg viewBox="0 0 900 525" className="w-full h-full min-w-[900px]">
 
                 {/* Drawing title block */}
-                <g transform="translate(10, 15)">
-                    <text className="fill-slate-300 text-[14px] font-bold">UPS PARALLEL SYSTEM - SINGLE LINE DIAGRAM</text>
-                    <text y="16" className="fill-slate-500 text-[11px] font-mono">DWG: UPS-PARALLEL-001 | IEEE 62040-3 / IEC 62040-3</text>
+                <g transform="translate(10, 14)">
+                    <text className="fill-slate-300 text-[12px] font-bold">UPS PARALLEL SYSTEM - SINGLE LINE DIAGRAM <tspan className="fill-slate-500 text-[10px] font-mono font-normal"> | DWG: UPS-PARALLEL-001 | IEC 62040-3</tspan></text>
                 </g>
 
                 {/* ============ MODULE 1 (TOP) ============ */}
-                <g transform="translate(0, 20)">
+                <g transform="translate(0, 28)">
                     {/* Module label */}
                     <rect x="45" y="15" width="90" height="20" rx="3" fill="#0c4a6e" />
                     <text x="90" y="29" textAnchor="middle" className="fill-cyan-300 text-[14px] font-black">MODULE 1</text>
@@ -412,24 +424,24 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <rect x="5" y="100" width="75" height="24" rx="2" fill="#164e63" fillOpacity="0.4" stroke="#22d3ee" strokeWidth="1" />
                     <text x="42" y="116" textAnchor="middle" className="fill-cyan-300 text-[13px] font-bold">UTILITY-A</text>
 
-                    {/* BYPASS PATH (y=52) */}
-                    <PowerLine d="M80,52 L196,52" energized={voltages.utilityInput > 50} warning thick />
-                    <PowerLine d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} warning thick />
-                    <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} />
-                    <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} />
+                    {/* BYPASS PATH (y=52) - Flow ONLY when STS is in BYPASS */}
+                    <PowerLine d="M80,52 L196,52" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning thick />
+                    <PowerLine d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]} voltageLevel="BYP" warning thick />
+                    <Transformer x={95} y={52} />
+                    <text x="95" y="74" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">415/110V</text>
+                    <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1] && modules.module1.staticSwitch.mode === 'BYPASS' && !modules.module1.staticSwitch.isIsolated} />
+                    <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1] && modules.module1.staticSwitch.mode === 'BYPASS' && !modules.module1.staticSwitch.isIsolated} />
 
                     <Breaker id={ParallelBreakerId.Q2_1} x={220} y={52} label="Q2-1" isOpen={!breakers[ParallelBreakerId.Q2_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_1)} />
-                    <AmpRating x={220} y={78} rating="125A" />
+                    <AmpRating x={220} y={78} rating="400A" />
                     <Breaker id={ParallelBreakerId.Q1_1} x={140} y={112} label="Q1-1" isOpen={!breakers[ParallelBreakerId.Q1_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_1)} />
                     <AmpRating x={140} y={138} rating="125A" />
 
                     {/* MAIN PATH (y=112) */}
-                    <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} thick />
-                    <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} thick />
+                    <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} voltageLevel="415V" thick />
+                    <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} voltageLevel="415V" thick />
                     <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
-
-                    <GroundSymbol x={100} y={118} />
 
                     {/* RECTIFIER */}
                     <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module1.rectifier" status={modules.module1.rectifier.status} timer={modules.module1.rectifier.startTimer} onClick={onComponentClick}>
@@ -437,37 +449,33 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     </ComponentBox>
 
                     {/* DC Bus */}
-                    <PowerLine d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} thick />
+                    <PowerLine d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" thick />
                     <FlowIndicator d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} />
-                    <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[12px] font-bold">⚡220VDC</text>
+                    <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">⚡225VDC</text>
                     <Node x={370} y={112} />
 
                     {/* Battery branch logic */}
                     {(() => {
-                        const isDischarging = (modules.module1.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module1.inverter.status === ComponentStatus.NORMAL;
-                        const battFlowActive = isDischarging ? true : (modules.module1.dcBusVoltage > 50 && breakers[ParallelBreakerId.QF1_1]);
-                        // Fix for terminal inputs: QF1 is at y=155. Top terminal 131, Bottom 179.
-                        const busToBreakerPath = isDischarging ? "M370,131 L370,112" : "M370,112 L370,131";
-                        // Adjusted for BATT at y=185
-                        const breakerToBattPath = isDischarging ? "M370,185 L370,179" : "M370,179 L370,185";
+                        const isDischarging = (modules.module1.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module1.inverter.status === ComponentStatus.NORMAL && breakers[ParallelBreakerId.QF1_1];
+                        const battFlowActive = breakers[ParallelBreakerId.QF1_1] && (isDischarging || Math.abs(modules.module1.battery.current) > 1);
 
                         return (
                             <>
-                                <PowerLine d="M370,112 L370,131" energized={modules.module1.dcBusVoltage > 50} />
+                                <PowerLine d="M370,112 L370,131" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" />
                                 <FlowIndicator d="M370,112 L370,131" energized={battFlowActive} reverse={isDischarging} />
                                 
                                 <Breaker id={ParallelBreakerId.QF1_1} x={370} y={155} label="QF1-1" vertical isOpen={!breakers[ParallelBreakerId.QF1_1]} isEnergized={modules.module1.dcBusVoltage > 50} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_1)} />
-                                <AmpRating x={340} y={165} rating="100A" />
+                                <AmpRating x={328} y={165} rating="400A" />
 
-                                <PowerLine d="M370,179 L370,185" energized={modules.module1.dcBusVoltage > 50 || modules.module1.battery.voltage > 10} />
-                                <FlowIndicator d="M370,179 L370,185" energized={Math.abs(modules.module1.battery.current) > 1} reverse={isDischarging} />
+                                <PowerLine d="M370,179 L370,185" energized={modules.module1.dcBusVoltage > 50 || modules.module1.battery.voltage > 10} voltageLevel="225DC" />
+                                <FlowIndicator d="M370,179 L370,185" energized={battFlowActive} reverse={isDischarging} />
                             </>
                         );
                     })()}
                     <BatteryUnit x={370} y={185} label="BATT 1" data={modules.module1.battery} onClick={() => onComponentClick('module1.battery')} />
 
                     {/* INVERTER */}
-                    <PowerLine d="M370,112 L420,112" energized={modules.module1.dcBusVoltage > 50} />
+                    <PowerLine d="M370,112 L420,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" />
                     <FlowIndicator d="M370,112 L420,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
                     <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module1.inverter" status={modules.module1.inverter.status} timer={modules.module1.inverter.startTimer} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
@@ -510,22 +518,20 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <Breaker id={ParallelBreakerId.Q4_1} x={600} y={112} label="Q4-1" isOpen={!breakers[ParallelBreakerId.Q4_1]} isEnergized={modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_1)} />
                     <AmpRating x={600} y={138} rating="400A" />
 
-                    {/* Q4 to bus - FIX: Start at terminal x+24 (624) */}
+                    {/* Q4 to bus - aligns flush with Load Bus at y=140 */}
                     <PowerLine d="M624,112 L660,112" energized={breakers[ParallelBreakerId.Q4_1] && voltages.loadBus > 50} thick />
                     <FlowIndicator d="M624,112 L660,112" energized={breakers[ParallelBreakerId.Q4_1] && voltages.loadBus > 50} />
-                    <GroundSymbol x={660} y={118} />
 
-                    {/* MAINTENANCE BYPASS - Separate path from UTILITY-B */}
-                    {/* MAINTENANCE BYPASS - Fixed Text Overlap */}
-                    <text x="160" y="25" textAnchor="middle" className="fill-orange-400 text-[11px] font-bold">MAINT BYPASS</text>
-                    <PowerLine d="M100,52 L100,35 L306,35" energized={voltages.utilityInput > 50} warning />
-                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} warning />
-                    <FlowIndicator d="M100,52 L100,35 L306,35" energized={voltages.utilityInput > 50} />
+                    {/* MAINTENANCE BYPASS - Flow ONLY when Q3-1 is CLOSED */}
+                    <text x="235" y="23" textAnchor="middle" className="fill-orange-400 text-[10px] font-bold">MAINT BYPASS</text>
+                    <PowerLine d="M120,52 L120,35 L306,35" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning />
+                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} voltageLevel="BYP" warning />
+                    <FlowIndicator d="M120,52 L120,35 L306,35" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} />
                     <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} />
 
-                    <Node x={100} y={52} />
+                    <Node x={120} y={52} />
                     <Breaker id={ParallelBreakerId.Q3_1} x={330} y={35} label="Q3-1" isOpen={!breakers[ParallelBreakerId.Q3_1]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_1)} />
-                    <AmpRating x={330} y={18} rating="125A" />
+                    <AmpRating x={330} y={18} rating="400A" />
                 </g>
 
                 {/* Load share bus between modules - MOVED to x=480 to avoid INV Box Overlap */}
@@ -548,25 +554,24 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <rect x="5" y="100" width="75" height="24" rx="2" fill="#164e63" fillOpacity="0.4" stroke="#22d3ee" strokeWidth="1" />
                     <text x="42" y="116" textAnchor="middle" className="fill-cyan-300 text-[13px] font-bold">UTILITY-A</text>
 
-                    {/* BYPASS PATH */}
-                    <PowerLine d="M80,52 L196,52" energized={voltages.utilityInput > 50} warning thick />
-                    <PowerLine d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} warning thick />
-                    <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} />
-                    <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} />
+                    {/* BYPASS PATH - Flow ONLY when STS is in BYPASS */}
+                    <PowerLine d="M80,52 L196,52" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning thick />
+                    <PowerLine d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]} voltageLevel="BYP" warning thick />
+                    <Transformer x={95} y={52} />
+                    <text x="95" y="74" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">415/110V</text>
+                    <FlowIndicator d="M80,52 L196,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2] && modules.module2.staticSwitch.mode === 'BYPASS' && !modules.module2.staticSwitch.isIsolated} />
+                    <FlowIndicator d="M244,52 L500,52" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2] && modules.module2.staticSwitch.mode === 'BYPASS' && !modules.module2.staticSwitch.isIsolated} />
 
                     <Breaker id={ParallelBreakerId.Q2_2} x={220} y={52} label="Q2-2" isOpen={!breakers[ParallelBreakerId.Q2_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q2_2)} />
-                    <AmpRating x={220} y={78} rating="125A" />
+                    <AmpRating x={220} y={78} rating="400A" />
                     <Breaker id={ParallelBreakerId.Q1_2} x={140} y={112} label="Q1-2" isOpen={!breakers[ParallelBreakerId.Q1_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q1_2)} />
                     <AmpRating x={140} y={138} rating="125A" />
 
                     {/* MAIN PATH */}
-                    <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} thick />
-                    <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} thick />
+                    <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} voltageLevel="415V" thick />
+                    <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} voltageLevel="415V" thick />
                     <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
-
-
-                    <GroundSymbol x={100} y={118} />
 
                     {/* RECTIFIER */}
                     <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module2.rectifier" status={modules.module2.rectifier.status} timer={modules.module2.rectifier.startTimer} onClick={onComponentClick}>
@@ -574,36 +579,33 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     </ComponentBox>
 
                     {/* DC Bus */}
-                    <PowerLine d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} thick />
+                    <PowerLine d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" thick />
                     <FlowIndicator d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} />
-                    <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[12px] font-bold">⚡220VDC</text>
+                    <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">⚡225VDC</text>
                     <Node x={370} y={112} />
 
                     {/* Battery branch logic */}
                     {(() => {
-                        const isDischarging = (modules.module2.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module2.inverter.status === ComponentStatus.NORMAL;
-                        const battFlowActive = isDischarging ? true : (modules.module2.dcBusVoltage > 50 && breakers[ParallelBreakerId.QF1_2]);
-                        const busToBreakerPath = isDischarging ? "M370,131 L370,112" : "M370,112 L370,131";
-                        // Adjusted for BATT at y=185
-                        const breakerToBattPath = isDischarging ? "M370,185 L370,179" : "M370,179 L370,185";
+                        const isDischarging = (modules.module2.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module2.inverter.status === ComponentStatus.NORMAL && breakers[ParallelBreakerId.QF1_2];
+                        const battFlowActive = breakers[ParallelBreakerId.QF1_2] && (isDischarging || Math.abs(modules.module2.battery.current) > 1);
 
                         return (
                             <>
-                                <PowerLine d="M370,112 L370,131" energized={modules.module2.dcBusVoltage > 50} />
+                                <PowerLine d="M370,112 L370,131" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" />
                                 <FlowIndicator d="M370,112 L370,131" energized={battFlowActive} reverse={isDischarging} />
                                 
                                 <Breaker id={ParallelBreakerId.QF1_2} x={370} y={155} label="QF1-2" vertical isOpen={!breakers[ParallelBreakerId.QF1_2]} isEnergized={modules.module2.dcBusVoltage > 50} onClick={() => onBreakerToggle(ParallelBreakerId.QF1_2)} />
-                                <AmpRating x={340} y={165} rating="400A" />
+                                <AmpRating x={328} y={165} rating="400A" />
 
-                                <PowerLine d="M370,179 L370,185" energized={modules.module2.dcBusVoltage > 50 || modules.module2.battery.voltage > 10} />
-                                <FlowIndicator d="M370,179 L370,185" energized={Math.abs(modules.module2.battery.current) > 1} reverse={isDischarging} />
+                                <PowerLine d="M370,179 L370,185" energized={modules.module2.dcBusVoltage > 50 || modules.module2.battery.voltage > 10} voltageLevel="225DC" />
+                                <FlowIndicator d="M370,179 L370,185" energized={battFlowActive} reverse={isDischarging} />
                             </>
                         );
                     })()}
                     <BatteryUnit x={370} y={185} label="BATT 2" data={modules.module2.battery} onClick={() => onComponentClick('module2.battery')} />
 
                     {/* INVERTER */}
-                    <PowerLine d="M370,112 L420,112" energized={modules.module2.dcBusVoltage > 50} />
+                    <PowerLine d="M370,112 L420,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" />
                     <FlowIndicator d="M370,112 L420,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
                     <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module2.inverter" status={modules.module2.inverter.status} timer={modules.module2.inverter.startTimer} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
@@ -647,36 +649,39 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     {/* Q4 to bus */}
                     <PowerLine d="M624,112 L660,112" energized={breakers[ParallelBreakerId.Q4_2] && voltages.loadBus > 50} thick />
                     <FlowIndicator d="M624,112 L660,112" energized={breakers[ParallelBreakerId.Q4_2] && voltages.loadBus > 50} />
-                    <GroundSymbol x={660} y={118} />
 
-                    {/* MAINTENANCE BYPASS - Fixed Text Overlap */}
-                    <text x="160" y="25" textAnchor="middle" className="fill-orange-400 text-[11px] font-bold">MAINT BYPASS</text>
-                    <PowerLine d="M100,52 L100,35 L306,35" energized={voltages.utilityInput > 50} warning />
-                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} warning />
-                    <FlowIndicator d="M100,52 L100,35 L306,35" energized={voltages.utilityInput > 50} />
+                    {/* MAINTENANCE BYPASS - Flow ONLY when Q3-2 is CLOSED */}
+                    <text x="235" y="23" textAnchor="middle" className="fill-orange-400 text-[10px] font-bold">MAINT BYPASS</text>
+                    <PowerLine d="M120,52 L120,35 L306,35" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning />
+                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} voltageLevel="BYP" warning />
+                    <FlowIndicator d="M120,52 L120,35 L306,35" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} />
                     <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} />
 
-                    <Node x={100} y={52} />
+                    <Node x={120} y={52} />
                     <Breaker id={ParallelBreakerId.Q3_2} x={330} y={35} label="Q3-2" isOpen={!breakers[ParallelBreakerId.Q3_2]} isEnergized={voltages.utilityInput > 50} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_2)} />
-                    <AmpRating x={330} y={18} rating="125A" />
+                    <AmpRating x={330} y={18} rating="400A" />
                 </g>
 
                 {/* ============ LOAD BUS & DISTRIBUTION ============ */}
                 <g transform="translate(660, 0)">
-                    {/* Module outputs to bus */}
-                    <PowerLine d="M0,132 L40,132 L40,260" energized={voltages.loadBus > 50} thick />
-                    {/* Adjusted for Module 2 new Y=265 + 112 = 377 */}
+                    {/* Module outputs to bus (M1 @ y=140, M2 @ y=377) */}
+                    <PowerLine d="M0,140 L40,140 L40,260" energized={voltages.loadBus > 50} thick />
                     <PowerLine d="M0,377 L40,377 L40,260" energized={voltages.loadBus > 50} thick />
-                    <FlowIndicator d="M0,132 L40,132 L40,260" energized={voltages.loadBus > 50} />
+                    <FlowIndicator d="M0,140 L40,140 L40,260" energized={voltages.loadBus > 50} />
                     <FlowIndicator d="M0,377 L40,377 L40,260" energized={voltages.loadBus > 50} />
                     <Node x={40} y={260} />
 
-                    {/* Bus bar */}
-                    <rect x="36" y="180" width="8" height="160"
-                        fill={voltages.loadBus > 50 ? "#ea580c" : "#475569"}
-                        rx="2"
-                    />
-                    <text x="55" y="265" className="fill-orange-400 text-[11px] font-bold">800A BUS</text>
+                    {/* Bus bar (Green on Inverter, Amber on Bypass/Maint, Slate when Dead) */}
+                    {(() => {
+                        const onBypass = breakers[ParallelBreakerId.Q3_1] || breakers[ParallelBreakerId.Q3_2] || modules.module1.staticSwitch.mode === 'BYPASS' && modules.module2.staticSwitch.mode === 'BYPASS';
+                        const busColor = voltages.loadBus > 50 ? (onBypass ? "#ea580c" : "#22c55e") : "#475569";
+                        return (
+                            <>
+                                <rect x="36" y="180" width="8" height="160" fill={busColor} rx="2" />
+                                <text x="40" y="172" textAnchor="middle" className={`text-[10px] font-bold ${voltages.loadBus > 50 ? (onBypass ? 'fill-orange-400' : 'fill-green-400') : 'fill-slate-500'}`}>800A BUS</text>
+                            </>
+                        );
+                    })()}
 
                     {/* Load 1 branch */}
                     <PowerLine d="M40,220 L76,220" energized={voltages.loadBus > 50} thick={false} />
@@ -699,9 +704,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                 <LoadSymbol x={840} y={195} label="CRITICAL-A" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} loadKW={load1kW} onClick={() => onComponentClick('load1')} />
                 <LoadSymbol x={840} y={275} label="CRITICAL-B" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} loadKW={load2kW} onClick={() => onComponentClick('load2')} />
 
-                {/* Legend */}
-                <g transform="translate(10, 500)">
-                    <text className="fill-slate-400 text-[12px] font-mono">UTILITY: 415VAC 3Ø | DC BUS: 220VDC | OUTPUT: 110VAC 3Ø 50Hz</text>
+                {/* Legend (shifted right of BATT 2 & hint banner) */}
+                <g transform="translate(415, 514)">
+                    <text className="fill-slate-400 text-[10px] font-mono">415VAC IN (CYAN) | BYPASS (AMBER) | 225VDC (GOLD) | 110VAC OUT (GREEN)</text>
                 </g>
 
             </svg>

@@ -1,7 +1,8 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { SimulationState, ComponentStatus } from '../types';
+import { SimulationState } from '../types';
+import { ParallelSimulationState } from '../parallel_types';
 
 /**
  * Quick Reference Card - IEC 62040-3 Compliant Parameters
@@ -11,7 +12,7 @@ import { SimulationState, ComponentStatus } from '../types';
 interface QuickReferenceCardProps {
     visible: boolean;
     onClose: () => void;
-    state: SimulationState;
+    state: SimulationState | ParallelSimulationState;
 }
 
 // IEC 62040-3 VFI Classification Thresholds
@@ -31,12 +32,12 @@ const IEC_THRESHOLDS = {
     FREQUENCY_MIN: 49.75,  // -0.5%
     FREQUENCY_MAX: 50.25,  // +0.5%
 
-    // DC Bus (Design Specification - 220V DC System)
-    DC_BUS_NOMINAL: 220,
+    // DC Bus (Design Specification - 225V Float / 220V Nominal DC System)
+    DC_BUS_NOMINAL: 225,
     DC_BUS_MIN_FOR_INVERTER: 155,
 
-    // Battery (IEEE 1188 VRLA Guidelines - 220V System)
-    BATTERY_FLOAT_VOLTAGE: 220,      // Float voltage
+    // Battery (IEEE 1188 VRLA Guidelines - 225V Float System)
+    BATTERY_FLOAT_VOLTAGE: 225,      // Float voltage
     BATTERY_CUTOFF_VOLTAGE: 155,     // End of discharge
     BATTERY_LOW_SOC: 20,             // % State of Charge
 
@@ -74,7 +75,29 @@ function getTempColor(temp: number, max: number): string {
     return 'text-red-400';
 }
 
-export const QuickReferenceCard: React.FC<QuickReferenceCardProps> = ({ visible, onClose, state }) => {
+function normalizeQuickRefState(raw: SimulationState | ParallelSimulationState): SimulationState {
+    if ('modules' in raw) {
+        const m1 = raw.modules.module1;
+        return {
+            ...raw,
+            voltages: {
+                ...raw.voltages,
+                dcBus: m1.dcBusVoltage,
+                inverterPhase: raw.voltages.loadPhase,
+            },
+            battery: m1.battery,
+            components: {
+                rectifier: m1.rectifier,
+                inverter: m1.inverter,
+                staticSwitch: m1.staticSwitch,
+            },
+        } as unknown as SimulationState;
+    }
+    return raw;
+}
+
+export const QuickReferenceCard: React.FC<QuickReferenceCardProps> = ({ visible, onClose, state: rawState }) => {
+    const state = normalizeQuickRefState(rawState);
     return (
         <AnimatePresence>
             {visible && (
@@ -145,7 +168,7 @@ export const QuickReferenceCard: React.FC<QuickReferenceCardProps> = ({ visible,
                                 </div>
                                 <div className="flex justify-between text-xs text-slate-500">
                                     <span>Nominal / Min</span>
-                                    <span>220V / 155V min</span>
+                                    <span>225V / 155V min</span>
                                 </div>
                             </div>
                         </div>
@@ -201,7 +224,7 @@ export const QuickReferenceCard: React.FC<QuickReferenceCardProps> = ({ visible,
                                 </div>
                                 <div className="flex justify-between text-xs text-slate-500">
                                     <span>Float / Cutoff</span>
-                                    <span>220V / 155V</span>
+                                    <span>225V / 155V</span>
                                 </div>
                                 <div className="flex justify-between">
                                     <span className="text-slate-400">Current</span>

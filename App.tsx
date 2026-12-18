@@ -32,6 +32,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
     const [showInstructor, setShowInstructor] = useState(false);
     const [mistakes, setMistakes] = useState(0);
     const [procedureStartTime, setProcedureStartTime] = useState<number>(0);
+    const [examMode, setExamMode] = useState(false);
 
     // NEW FEATURES
     const { showTutorial, completeTutorial, skipTutorial, showHelp } = useTutorial();
@@ -44,12 +45,15 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
     const [isMobile, setIsMobile] = useState(false);
     const [mobileTab, setMobileTab] = useState<MobileTab>('SLD');
 
-    // FACEPLATE STATE
+    // FACEPLATE & VISUAL FEEDBACK STATE
     const [selectedComp, setSelectedComp] = useState<string | null>(null);
+    const [blockedBreakerId, setBlockedBreakerId] = useState<BreakerId | null>(null);
+    const [alarmsAcked, setAlarmsAcked] = useState(false);
 
-    // LOGS
+    // LOGS & BOTTOM DOCK
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [activeTab, setActiveTab] = useState<'METRICS' | 'LOGS' | 'SYNC'>('METRICS');
+    const [bottomCollapsed, setBottomCollapsed] = useState(false);
     const logContainerRef = useRef<HTMLDivElement>(null);
 
     const addLog = (message: string, type: LogEntry['type'] = 'INFO') => {
@@ -68,6 +72,31 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
         checkMobile();
         window.addEventListener('resize', checkMobile);
         return () => window.removeEventListener('resize', checkMobile);
+    }, []);
+
+    // Global Keyboard Shortcuts
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+            if (e.key === 'Escape') {
+                setSelectedComp(null);
+                setShowInstructor(false);
+                setShowQuickRef(false);
+                setShowAchievements(false);
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                setAlarmsAcked(true);
+            } else if (e.key.toLowerCase() === 'f') {
+                setShowInstructor(s => !s);
+            } else if (e.key.toLowerCase() === 'r') {
+                startProcedure('');
+            } else if (e.key === '1') setSelectedComp('rectifier');
+            else if (e.key === '2') setSelectedComp('inverter');
+            else if (e.key === '3') setSelectedComp('staticSwitch');
+            else if (e.key === '4') setSelectedComp('battery');
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
     }, []);
 
     // Simulation Tick
@@ -121,6 +150,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                 const resolvedAlarms = prev.alarms.filter(a => !next.alarms.includes(a));
                 newAlarms.forEach(a => addLog(`ALARM: ${a}`, 'ALARM'));
                 resolvedAlarms.forEach(a => addLog(`CLEARED: ${a}`, 'INFO'));
+                if (newAlarms.length > 0) setAlarmsAcked(false);
 
                 // Log Mode Changes
                 if (prev.upsMode !== next.upsMode) {
@@ -152,6 +182,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
 
         if (!check.allowed) {
             audioService.play('error');
+            setBlockedBreakerId(id);
+            setTimeout(() => setBlockedBreakerId(null), 700);
             setNotification({ msg: check.reason || 'Blocked', type: 'error' });
             addLog(`Interlock blocked ${id}: ${check.reason}`, 'ERROR');
             setTimeout(() => setNotification(null), 3000);
@@ -193,12 +225,14 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
             if (selectedComp === 'rectifier') {
                 if (action === 'START') cmd = UPSCommand.RECT_ON;
                 if (action === 'STOP') cmd = UPSCommand.RECT_OFF;
+                if (action === 'RESET') cmd = UPSCommand.FAULT_RESET;
                 if (action === 'BOOST') cmd = UPSCommand.RECT_BOOST;
                 if (action === 'BOOST_OFF') cmd = UPSCommand.RECT_BOOST_OFF;
             }
             else if (selectedComp === 'inverter') {
                 if (action === 'START') cmd = UPSCommand.INV_ON;
                 if (action === 'STOP') cmd = UPSCommand.INV_OFF;
+                if (action === 'RESET') cmd = UPSCommand.FAULT_RESET;
             }
             else if (selectedComp === 'staticSwitch') {
                 if (action === 'TO_BYPASS') cmd = UPSCommand.TRANSFER_MAINT;
@@ -337,7 +371,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
             {selectedComp && (
                 <Faceplate
                     type={selectedComp}
-                    data={state.components[selectedComp as keyof typeof state.components]}
+                    data={selectedComp === 'battery' ? state.battery : state.components[selectedComp as keyof typeof state.components]}
                     onClose={() => setSelectedComp(null)}
                     onAction={handleFaceplateAction}
                 />
@@ -381,21 +415,20 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
 
                 {/* Top Bar: Header & Gauges - HIDDEN ON MOBILE (Replaced by HUD) */}
                 {!isMobile && (
-                    <div className="flex-none flex justify-between items-center bg-slate-900 border-b border-cyan-500/20 shadow-lg z-10 px-4 py-2 h-20">
-                        <div className="flex flex-col justify-center cursor-pointer group mt-2 shrink-0 min-w-max" onClick={onReturnToMenu}>
-                            <h1 className="text-2xl font-black italic pl-4 pr-1 text-slate-100 tracking-tighter leading-none group-hover:text-cyan-400 transition-colors">SafeOps <span className="text-cyan-500">UPS</span> <span className="text-base font-normal text-slate-400">SINGLE</span></h1>
-                            <div className="text-[11px] text-cyan-400/80 font-mono tracking-wider mt-1 pl-4 uppercase">IEC 62040-3 VFI-SS-111 & IEEE 3006.7 Compliant Scheme</div>
-                            <div className="text-[12px] text-slate-400 font-mono tracking-widest mt-1 pl-4 group-hover:text-cyan-500 transition-colors">
+                    <div className="flex-none flex justify-between items-center bg-slate-900 border-b border-cyan-500/20 shadow-lg z-10 px-3 py-1.5 h-18">
+                        <div className="flex flex-col justify-center cursor-pointer group shrink-0" onClick={onReturnToMenu}>
+                            <h1 className="text-lg font-black italic pl-2 pr-1 text-slate-100 tracking-tighter leading-none group-hover:text-cyan-400 transition-colors">SafeOps <span className="text-cyan-500">UPS</span> <span className="text-xs font-normal text-slate-400">SINGLE</span></h1>
+                            <div className="text-[9px] text-cyan-400/80 font-mono tracking-wider mt-0.5 pl-2 uppercase">IEC 62040-3 VFI-SS-111</div>
+                            <div className="text-[10px] text-slate-400 font-mono tracking-wider mt-0.5 pl-2 group-hover:text-cyan-500 transition-colors">
                                 {state.upsMode} / 110V / 50Hz
-                                {onReturnToMenu && ' · CLICK TO EXIT'}
                             </div>
                         </div>
 
-                        <div className="h-full flex-1 mx-4 min-w-0 overflow-x-auto scrollbar-none">
+                        <div className="h-full flex-1 mx-2 min-w-0 overflow-x-auto scrollbar-none">
                             <Dashboard state={state} />
                         </div>
 
-                        <div className="flex items-center gap-2 flex-shrink-0">
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
                             <button onClick={onReturnToMenu} className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-500/50 rounded text-xs font-bold text-white transition-all shadow-md" title="Return to Home Screen">
                                 🏠 <span className="hidden sm:inline">HOME</span>
                             </button>
@@ -412,6 +445,29 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                 🎓 <span className="hidden sm:inline">FAULTS</span>
                             </button>
                         </div>
+                    </div>
+                )}
+
+                {/* ISA-18.2 TOP ALARM ANNUNCIATOR STRIP */}
+                {!isMobile && state.alarms.length > 0 && (
+                    <div className={`flex-none px-4 py-1 flex items-center justify-between border-b text-xs font-mono ${alarmsAcked ? 'bg-amber-950/60 border-amber-600/50 text-amber-200' : 'bg-red-950/80 border-red-500 text-red-200 animate-pulse'}`}>
+                        <div className="flex items-center gap-3 overflow-x-auto scrollbar-none">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${alarmsAcked ? 'bg-amber-600 text-black' : 'bg-red-600 text-white'}`}>
+                                {alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}
+                            </span>
+                            <span className="font-bold tracking-wide truncate">{state.alarms.join('  •  ')}</span>
+                        </div>
+                        <button
+                            onClick={() => {
+                                audioService.play('button_click');
+                                setAlarmsAcked(true);
+                                addLog('Operator Acknowledged Active Alarms', 'ACTION');
+                            }}
+                            disabled={alarmsAcked}
+                            className="ml-3 shrink-0 px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-900 hover:bg-slate-800 border border-white/20 disabled:opacity-40"
+                        >
+                            {alarmsAcked ? 'SILENCED' : 'ACK / SILENCE'}
+                        </button>
                     </div>
                 )}
 
@@ -438,6 +494,105 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                             <button onClick={() => injectFault('SYNC_DRIFT')} className={`w-full text-left text-xs p-2 rounded border ${state.faults.syncDrift ? 'bg-orange-900 border-orange-500 text-orange-200' : 'bg-slate-800 hover:bg-orange-900/50 border-slate-700'}`}>
                                 Sync Drift {state.faults.syncDrift && '✓'}
                                 <div className="text-[9px] text-slate-400 mt-0.5">IEC 62040-3 §5.3.4</div>
+                            </button>
+                        </div>
+
+                        <h3 className="text-cyan-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-slate-700 pt-3">Plant &amp; Load Lab</h3>
+                        <div className="space-y-2.5">
+                            <div>
+                                <div className="flex justify-between text-[11px] mb-1">
+                                    <span className="text-slate-400">Load Demand</span>
+                                    <span className={`font-mono font-bold ${(state.controls?.loadScalePct ?? 100) > 100 ? 'text-red-400' : 'text-cyan-400'}`}>
+                                        {state.controls?.loadScalePct ?? 100}%
+                                    </span>
+                                </div>
+                                <input
+                                    type="range"
+                                    min={20}
+                                    max={130}
+                                    step={5}
+                                    value={state.controls?.loadScalePct ?? 100}
+                                    onChange={(e) => {
+                                        const val = Number(e.target.value);
+                                        setState(prev => ({
+                                            ...prev,
+                                            controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), loadScalePct: val }
+                                        }));
+                                    }}
+                                    className="w-full accent-cyan-500 cursor-pointer"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                    onClick={() => setState(prev => ({
+                                        ...prev,
+                                        controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), nonLinearLoad: !(prev.controls?.nonLinearLoad ?? true) }
+                                    }))}
+                                    className={`text-[10px] p-1.5 rounded border font-bold ${state.controls?.nonLinearLoad ?? true ? 'bg-cyan-900/60 border-cyan-500 text-cyan-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                                >
+                                    {(state.controls?.nonLinearLoad ?? true) ? 'Non-Linear IT' : 'Linear Load'}
+                                </button>
+                                <button
+                                    onClick={() => setState(prev => ({
+                                        ...prev,
+                                        controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), gensetMode: !prev.controls?.gensetMode }
+                                    }))}
+                                    className={`text-[10px] p-1.5 rounded border font-bold ${state.controls?.gensetMode ? 'bg-amber-900/60 border-amber-500 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                                >
+                                    {state.controls?.gensetMode ? '⛽ Genset' : '🏭 Utility'}
+                                </button>
+                            </div>
+                            <button
+                                onClick={() => setState(prev => ({
+                                    ...prev,
+                                    controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), ecoMode: !prev.controls?.ecoMode }
+                                }))}
+                                className={`w-full text-left text-xs p-2 rounded border ${state.controls?.ecoMode ? 'bg-emerald-900/60 border-emerald-500 text-emerald-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                            >
+                                ECO High-Efficiency Mode {state.controls?.ecoMode && '✓'}
+                                <div className="text-[9px] text-slate-400 mt-0.5">IEC 62040-3 VFD/ECO (&lt;2ms transfer)</div>
+                            </button>
+                        </div>
+
+                        <h3 className="text-emerald-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-slate-700 pt-3">Scenario Presets</h3>
+                        <div className="space-y-1.5">
+                            <button
+                                onClick={() => {
+                                    setState({ ...INITIAL_STATE, controls: { loadScalePct: 45, nonLinearLoad: true, gensetMode: false, ecoMode: true } });
+                                    addLog('PRESET: Data Center ECO Mode (45% Load)', 'INFO');
+                                    setShowInstructor(false);
+                                }}
+                                className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-emerald-900/40 border border-slate-700 text-slate-200"
+                            >
+                                🏢 Data Center Tier IV (ECO 45%)
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setState({
+                                        ...INITIAL_STATE,
+                                        voltages: { ...INITIAL_STATE.voltages, utilityInput: 0 },
+                                        controls: { loadScalePct: 85, nonLinearLoad: true, gensetMode: true, ecoMode: false }
+                                    });
+                                    addLog('PRESET: Hospital Genset Blackout (85% Load)', 'ALARM');
+                                    setShowInstructor(false);
+                                }}
+                                className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-amber-900/40 border border-slate-700 text-slate-200"
+                            >
+                                🏥 Hospital Blackout (Battery 85%)
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setState({
+                                        ...INITIAL_STATE,
+                                        faults: { ...INITIAL_STATE.faults, dcLinkCapacitorFailure: true },
+                                        controls: { loadScalePct: 120, nonLinearLoad: true, gensetMode: false, ecoMode: false }
+                                    });
+                                    addLog('PRESET: Factory Harmonic Overload (120%)', 'ALARM');
+                                    setShowInstructor(false);
+                                }}
+                                className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-red-900/40 border border-slate-700 text-slate-200"
+                            >
+                                🏭 Factory Overload (120% + Ripple)
                             </button>
                         </div>
                     </div>
@@ -527,62 +682,81 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                 state={state}
                                 onBreakerToggle={toggleBreaker}
                                 onComponentClick={setSelectedComp}
+                                blockedBreakerId={blockedBreakerId}
+                                highlightTarget={!examMode && activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
                             />
                         </div>
 
-                        {/* BOTTOM PANEL: METRICS & WAVES */}
-                        <div className="flex-none h-36 flex gap-0 border-t border-slate-800">
-                            <div className="w-1/2 h-full border-r border-slate-800">
-                                <Waveforms state={state} />
-                            </div>
-                            <div className="w-1/2 h-full bg-slate-900 flex flex-col">
-                                <div className="flex bg-slate-800/50 border-b border-slate-800">
-                                    <button onClick={() => setActiveTab('LOGS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'LOGS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>EVENT LOG</button>
-                                    <button onClick={() => setActiveTab('METRICS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'METRICS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>MODULE HEALTH</button>
-                                    <button onClick={() => setActiveTab('SYNC')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'SYNC' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>PHASE SYNC</button>
+                        {/* BOTTOM PANEL: METRICS & WAVES (Collapsible, auto-expands for VectorDiagram) */}
+                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : activeTab === 'SYNC' ? 'h-72' : 'h-36'}`}>
+                            {bottomCollapsed ? (
+                                <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
+                                    <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">
+                                        <span className="font-bold text-cyan-400 tracking-wider uppercase">Telemetry Dock</span>
+                                        <span>THD: {(state.components.inverter.thd || 0).toFixed(1)}%</span>
+                                        <span>SYNC: {state.components.staticSwitch.syncError.toFixed(1)}°</span>
+                                        <span>ALARMS: {state.alarms.length}</span>
+                                    </div>
+                                    <button onClick={() => setBottomCollapsed(false)} className="text-[10px] font-bold text-cyan-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                                        EXPAND ▲
+                                    </button>
                                 </div>
-                                {activeTab === 'LOGS' ? (
-                                    <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
-                                        {logs.map(l => (
-                                            <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
-                                                <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>
-                                                <span className={l.type === 'ALARM' ? 'text-red-400 font-bold' : l.type === 'ACTION' ? 'text-cyan-400' : ''}>{l.message}</span>
+                            ) : (
+                                <div className="flex-1 flex gap-0 min-h-0">
+                                    <div className="w-1/2 h-full border-r border-slate-800 flex flex-col justify-center">
+                                        <Waveforms state={state} />
+                                    </div>
+                                    <div className="w-1/2 h-full bg-slate-900 flex flex-col min-h-0">
+                                        <div className="flex bg-slate-800/50 border-b border-slate-800">
+                                            <button onClick={() => setActiveTab('LOGS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'LOGS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>EVENT LOG</button>
+                                            <button onClick={() => setActiveTab('METRICS')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'METRICS' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>MODULE HEALTH</button>
+                                            <button onClick={() => setActiveTab('SYNC')} className={`flex-1 py-1 text-[10px] font-bold tracking-widest ${activeTab === 'SYNC' ? 'text-white bg-slate-700' : 'text-slate-500'}`}>PHASE SYNC</button>
+                                            <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-700" title="Minimize Telemetry Dock">▼</button>
+                                        </div>
+                                        {activeTab === 'LOGS' ? (
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
+                                                {logs.map(l => (
+                                                    <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
+                                                        <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>
+                                                        <span className={l.type === 'ALARM' ? 'text-red-400 font-bold' : l.type === 'ACTION' ? 'text-cyan-400' : ''}>{l.message}</span>
+                                                    </div>
+                                                ))}
                                             </div>
-                                        ))}
+                                        ) : activeTab === 'METRICS' ? (
+                                            <div className="flex-1 p-3 grid grid-cols-2 gap-4 text-xs font-mono">
+                                                <div className="flex justify-between border-b border-slate-800/50 pb-1">
+                                                    <div className="text-slate-500">RECT TEMP</div>
+                                                    <div className={state.components.rectifier.temperature > 60 ? 'text-orange-400' : 'text-green-400'}>{state.components.rectifier.temperature.toFixed(1)}°C</div>
+                                                </div>
+                                                <div className="flex justify-between border-b border-slate-800/50 pb-1">
+                                                    <div className="text-slate-500">INV TEMP</div>
+                                                    <div className={state.components.inverter.temperature > 60 ? 'text-orange-400' : 'text-green-400'}>{state.components.inverter.temperature.toFixed(1)}°C</div>
+                                                </div>
+                                                <div className="flex justify-between border-b border-slate-800/50 pb-1">
+                                                    <div className="text-slate-500">SYNC PHASE</div>
+                                                    <div className="text-white">{state.components.staticSwitch.syncError.toFixed(2)}°</div>
+                                                </div>
+                                                <div className="flex justify-between border-b border-slate-800/50 pb-1">
+                                                    <div className="text-slate-500">BATT VOLT</div>
+                                                    <div className="text-white">{state.battery.voltage.toFixed(1)}V</div>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <div className="text-slate-500">EFFICIENCY</div>
+                                                    <div className="text-cyan-400">{(state.components.inverter.efficiency * 100).toFixed(1)}%</div>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="flex-1 flex items-center justify-center p-2 overflow-hidden">
+                                                <VectorDiagram 
+                                                    inverterPhase={state.voltages.inverterPhase} 
+                                                    bypassPhase={state.voltages.bypassPhase} 
+                                                    syncStatus={state.components.staticSwitch.syncStatus}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
-                                ) : activeTab === 'METRICS' ? (
-                                    <div className="flex-1 p-3 grid grid-cols-2 gap-4 text-xs font-mono">
-                                        <div className="flex justify-between border-b border-slate-800/50 pb-1">
-                                            <div className="text-slate-500">RECT TEMP</div>
-                                            <div className={state.components.rectifier.temperature > 60 ? 'text-orange-400' : 'text-green-400'}>{state.components.rectifier.temperature.toFixed(1)}°C</div>
-                                        </div>
-                                        <div className="flex justify-between border-b border-slate-800/50 pb-1">
-                                            <div className="text-slate-500">INV TEMP</div>
-                                            <div className={state.components.inverter.temperature > 60 ? 'text-orange-400' : 'text-green-400'}>{state.components.inverter.temperature.toFixed(1)}°C</div>
-                                        </div>
-                                        <div className="flex justify-between border-b border-slate-800/50 pb-1">
-                                            <div className="text-slate-500">SYNC PHASE</div>
-                                            <div className="text-white">{state.components.staticSwitch.syncError.toFixed(2)}°</div>
-                                        </div>
-                                        <div className="flex justify-between border-b border-slate-800/50 pb-1">
-                                            <div className="text-slate-500">BATT VOLT</div>
-                                            <div className="text-white">{(state.battery.chargeLevel * 4 + 100).toFixed(0)}V</div>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <div className="text-slate-500">EFFICIENCY</div>
-                                            <div className="text-cyan-400">{(state.components.inverter.efficiency * 100).toFixed(1)}%</div>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="flex-1 flex items-center justify-center p-2">
-                                        <VectorDiagram 
-                                            inverterPhase={state.voltages.inverterPhase} 
-                                            bypassPhase={state.voltages.bypassPhase} 
-                                            syncStatus={state.components.staticSwitch.syncStatus}
-                                        />
-                                    </div>
-                                )}
-                            </div>
+                                </div>
+                            )}
                         </div>
                     </>
                 )}
@@ -600,6 +774,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                         completed={procedureCompleted}
                         failedReason={failReason}
                         mistakeCount={mistakes}
+                        examMode={examMode}
+                        onToggleExamMode={() => setExamMode(m => !m)}
                     />
                 </div>
             )}
