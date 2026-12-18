@@ -75,6 +75,22 @@ const Launcher = () => {
         return () => clearTimeout(timer);
     }, []);
 
+    // Track SPA virtual page views in Google Analytics (G-B43C5VY7WV)
+    useEffect(() => {
+        const gtag = (window as any).gtag;
+        if (typeof gtag !== 'function' || mode === 'BOOT') return;
+        const pageMap = {
+            SELECT: { path: '/', title: 'SafeOps UPS - Mode Selector | LiveSimulators.com' },
+            SINGLE: { path: '/single-ups', title: 'SafeOps UPS - Single Module Simulator | LiveSimulators.com' },
+            PARALLEL: { path: '/parallel-ups', title: 'SafeOps UPS - Parallel N+1 Simulator | LiveSimulators.com' },
+        };
+        const info = pageMap[mode];
+        gtag('event', 'page_view', {
+            page_title: info.title,
+            page_path: info.path,
+        });
+    }, [mode]);
+
     // --- BOOT SCREEN (Click or press any key to skip) ---
     if (mode === 'BOOT') {
         return (
