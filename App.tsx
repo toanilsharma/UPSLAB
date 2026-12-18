@@ -50,9 +50,9 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
     const [blockedBreakerId, setBlockedBreakerId] = useState<BreakerId | null>(null);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
 
-    // LOGS & BOTTOM DOCK
+    // LOGS & BOTTOM DOCK (Default to SYNC)
     const [logs, setLogs] = useState<LogEntry[]>([]);
-    const [activeTab, setActiveTab] = useState<'METRICS' | 'LOGS' | 'SYNC'>('METRICS');
+    const [activeTab, setActiveTab] = useState<'METRICS' | 'LOGS' | 'SYNC'>('SYNC');
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
     const logContainerRef = useRef<HTMLDivElement>(null);
 
@@ -687,8 +687,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                             />
                         </div>
 
-                        {/* BOTTOM PANEL: METRICS & WAVES (Collapsible, auto-expands for VectorDiagram) */}
-                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : activeTab === 'SYNC' ? 'h-72' : 'h-36'}`}>
+                        {/* BOTTOM PANEL: METRICS & WAVES (Uniform compact h-36 dock) */}
+                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-36'}`}>
                             {bottomCollapsed ? (
                                 <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
                                     <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">
@@ -746,11 +746,16 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                                 </div>
                                             </div>
                                         ) : (
-                                            <div className="flex-1 flex items-center justify-center p-2 overflow-hidden">
+                                            <div className="flex-1 flex items-center justify-center overflow-hidden">
                                                 <VectorDiagram 
                                                     inverterPhase={state.voltages.inverterPhase} 
                                                     bypassPhase={state.voltages.bypassPhase} 
                                                     syncStatus={state.components.staticSwitch.syncStatus}
+                                                    inverterFreq={state.frequencies.inverter}
+                                                    bypassFreq={state.frequencies.utility}
+                                                    inverterVolt={state.components.inverter.voltageOut}
+                                                    bypassVolt={state.voltages.bypassInput * (110 / 415)}
+                                                    utilityVolt={state.voltages.utilityInput}
                                                 />
                                             </div>
                                         )}

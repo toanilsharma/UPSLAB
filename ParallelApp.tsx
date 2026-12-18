@@ -39,7 +39,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
     const [showAchievements, setShowAchievements] = useState(false);
     const [newAchievement, setNewAchievement] = useState<Achievement | null>(null);
     const [procedureStartTime, setProcedureStartTime] = useState<number>(0);
-    const [activeTab, setActiveTab] = useState<'LOGS' | 'SYNC'>('LOGS');
+    const [activeTab, setActiveTab] = useState<'LOGS' | 'SYNC'>('SYNC');
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
     const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
@@ -752,7 +752,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                 highlightTarget={!examMode && activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
                             />
                         </div>
-                        <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : activeTab === 'SYNC' ? 'h-72' : 'h-36'}`}>
+                        <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-36'}`}>
                             {bottomCollapsed ? (
                                 <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
                                     <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">
@@ -786,13 +786,19 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                                 ))}
                                             </div>
                                         ) : (
-                                            <div className="flex-1 flex items-center justify-center p-2 overflow-hidden">
+                                            <div className="flex-1 flex items-center justify-center overflow-hidden">
                                                 <VectorDiagram 
                                                     inverterPhase={state.voltages.loadPhase} 
                                                     bypassPhase={state.voltages.bypassPhase} 
                                                     syncStatus={state.modules.module1.staticSwitch.syncStatus}
-                                                    title="System Vector Sync"
                                                     isParallel={true}
+                                                    inverterFreq={state.frequencies.load}
+                                                    bypassFreq={state.frequencies.utility}
+                                                    inverterVolt={state.voltages.loadBus}
+                                                    bypassVolt={state.voltages.bypassInput * (110 / 415)}
+                                                    utilityVolt={state.voltages.utilityInput}
+                                                    m1Volt={state.modules.module1.inverter.voltageOut}
+                                                    m2Volt={state.modules.module2.inverter.voltageOut}
                                                 />
                                             </div>
                                         )}

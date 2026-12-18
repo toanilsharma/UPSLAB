@@ -167,7 +167,7 @@ function processModule(
                 module.inverter.startTimer = 0;
             }
         } else {
-            module.inverter.voltageOut = 110 + (Math.sin(now / 1000) * 0.2);
+            module.inverter.voltageOut = 110 + (Math.sin(now / 1000) * 0.25) + (Math.random() - 0.5) * 0.15;
             module.inverter.startTimer = 0;
         }
     } else {
@@ -271,13 +271,17 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const totalLoadkW = load1kW + load2kW;
     s.loadKW = totalLoadkW; // Update system load KW
 
-    // Genset source dynamics
+    // Genset / Utility grid micro-wander
     if (s.controls?.gensetMode && s.voltages.utilityInput > 0 && !s.faults.mainsFailure) {
-        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35;
+        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04;
         s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
         s.voltages.bypassInput = s.voltages.utilityInput;
     } else if (!s.controls?.gensetMode && !s.faults.mainsFailure && s.voltages.utilityInput > 400) {
-        s.frequencies.utility = 50.0;
+        s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
+        s.voltages.utilityInput = 415 + Math.sin(now / 3100) * 0.8;
+        s.voltages.bypassInput = s.voltages.utilityInput;
+    } else if (s.voltages.utilityInput <= 0) {
+        s.frequencies.utility = 0;
     }
 
     // Correct 3-phase current formula: I = P / (sqrt(3) * V * PF)
@@ -307,8 +311,20 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     processSync(s.modules.module1);
     processSync(s.modules.module2);
     
-    // Update system load phase (Simplified: follows utility if bypass, else follows master inverter)
-    s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
+    // Update system load phase (tracks utility with realistic PLL micro-jitter unless syncDrift fault is active)
+    if (s.faults.syncDrift) {
+        s.frequencies.load = 50.0 + Math.sin(now / 3000) * 2.5;
+        s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
+    } else if (s.voltages.bypassInput > 400) {
+        s.frequencies.load += (s.frequencies.utility - s.frequencies.load) * 0.35 + (Math.random() - 0.5) * 0.012;
+        const pllJitter = s.controls?.gensetMode
+            ? Math.sin(now / 900) * 1.1 + (Math.random() - 0.5) * 0.4
+            : Math.sin(now / 1100) * 0.35 + (Math.random() - 0.5) * 0.25;
+        s.voltages.loadPhase = normalizeDeg(s.voltages.bypassPhase + pllJitter);
+    } else {
+        s.frequencies.load = 50.0 + Math.sin(now / 5000) * 0.05;
+        s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
+    }
 
     // Determine active modules and bypass status
     const m1Active = s.modules.module1.inverter.status === ComponentStatus.NORMAL && s.breakers[ParallelBreakerId.Q4_1] && !s.modules.module1.staticSwitch.isIsolated;
@@ -355,11 +371,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const processStaticSwitch = (module: UPSModuleState, bypassAvailable: boolean) => {
         const inverterReady = module.inverter.status === ComponentStatus.NORMAL && module.inverter.voltageOut > 99;
 
-        // Calculate sync error
-        const freqDiff = Math.abs(50.0 - s.frequencies.utility);
-        module.staticSwitch.syncError = module.inverter.status === ComponentStatus.NORMAL && utilityLive
-            ? Math.abs(Math.sin(now / 2000)) * 15
-            : 0;
+        // Sync error already computed from real loadPhase vs bypassPhase in processSync
 
         // AUTO-TRANSFER LOGIC
         if (module.staticSwitch.mode === 'INVERTER') {

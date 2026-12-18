@@ -99,11 +99,16 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // --- 0. GENSET / UTILITY SOURCE DYNAMICS ---
     if (s.controls?.gensetMode && s.voltages.utilityInput > 0) {
-        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35; // ±0.35Hz genset governor hunt
+        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04; // ±0.35Hz genset governor hunt
         s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
         s.voltages.bypassInput = s.voltages.utilityInput;
     } else if (!s.controls?.gensetMode && s.voltages.utilityInput > 400) {
-        s.frequencies.utility = 50.0;
+        // Real utility grid micro-wander (±0.02Hz, ±0.8V)
+        s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
+        s.voltages.utilityInput = 415 + Math.sin(now / 3100) * 0.8;
+        s.voltages.bypassInput = s.voltages.utilityInput;
+    } else if (s.voltages.utilityInput <= 0) {
+        s.frequencies.utility = 0;
     }
 
     // --- 1. INPUT STAGE ---
@@ -159,7 +164,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     // Rectifier harmonics and PF
-    s.components.rectifier.thd = calculateTHD(s.components.rectifier.loadPct, false);
+    s.components.rectifier.thd = s.components.rectifier.status === ComponentStatus.NORMAL ? calculateTHD(s.components.rectifier.loadPct, false) : 0;
     s.components.rectifier.pf = 0.92 + (s.components.rectifier.loadPct / 100) * 0.06; // PF improves with load
     s.components.rectifier.kva = (s.components.rectifier.loadPct * 300 * s.voltages.utilityInput / 1000) / s.components.rectifier.pf;
 
@@ -333,12 +338,18 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         targetFreq = s.frequencies.utility;
     }
 
-    // Adjust Inverter Frequency towards target (Slew rate limited)
-    const freqStep = 0.05; // 0.05 Hz per tick
-    if (s.frequencies.inverter < targetFreq) s.frequencies.inverter += freqStep;
-    if (s.frequencies.inverter > targetFreq) s.frequencies.inverter -= freqStep;
+    // Adjust Inverter Frequency towards target (Proportional PLL tracking with realistic micro-jitter)
+    const freqDiff = targetFreq - s.frequencies.inverter;
+    s.frequencies.inverter += freqDiff * 0.35 + (Math.random() - 0.5) * 0.012;
 
-    s.voltages.inverterPhase = normalizeDeg(s.voltages.inverterPhase + VISUAL_ROTATION_DEG + ((s.frequencies.inverter - 50.0) * 360 * dt));
+    const pllPhaseJitter = s.controls?.gensetMode
+        ? Math.sin(now / 900) * 1.1 + (Math.random() - 0.5) * 0.4
+        : Math.sin(now / 1100) * 0.35 + (Math.random() - 0.5) * 0.25;
+
+    const baseInvPhase = normalizeDeg(s.voltages.bypassPhase + pllPhaseJitter);
+    s.voltages.inverterPhase = bypassAvailable && !s.faults.syncDrift && s.components.inverter.status === ComponentStatus.NORMAL
+        ? baseInvPhase
+        : normalizeDeg(s.voltages.inverterPhase + VISUAL_ROTATION_DEG + ((s.frequencies.inverter - 50.0) * 360 * dt));
 
     // Calculate Sync Error (Phase Displacement)
     let syncError = Math.abs(s.voltages.inverterPhase - s.voltages.bypassPhase);

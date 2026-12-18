@@ -1,5 +1,4 @@
-
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Activity, ShieldCheck, ZapOff } from 'lucide-react';
 
@@ -9,167 +8,270 @@ interface VectorDiagramProps {
     syncStatus: 'SYNCED' | 'DRIFTING' | 'OUT_OF_SYNC';
     title?: string;
     isParallel?: boolean;
+    inverterFreq?: number;
+    bypassFreq?: number;
+    inverterVolt?: number;
+    bypassVolt?: number;
+    utilityVolt?: number;
+    m1Volt?: number;
+    m2Volt?: number;
 }
 
-export const VectorDiagram: React.FC<VectorDiagramProps> = ({ 
-    inverterPhase, 
-    bypassPhase, 
-    syncStatus,
-    title = "Phase Vector Sync",
-    isParallel = false
-}) => {
-    const size = 180;
-    const center = size / 2;
-    const radius = size * 0.35;
+type SyncPair = 'INV_BYP' | 'MAINS_BYP' | 'M1_M2';
 
-    // Helper to calculate vector tip coordinates
-    const getPoint = (angleDeg: number, len: number) => {
-        const rad = (angleDeg - 90) * (Math.PI / 180); // -90 to start at 12 o'clock
-        return {
-            x: center + len * Math.cos(rad),
-            y: center + len * Math.sin(rad)
-        };
+export const VectorDiagram: React.FC<VectorDiagramProps> = ({
+    inverterPhase,
+    bypassPhase,
+    syncStatus: rawSyncStatus,
+    isParallel = false,
+    inverterFreq = 50.0,
+    bypassFreq = 50.0,
+    inverterVolt = 110,
+    bypassVolt = 110,
+    utilityVolt = 415,
+    m1Volt = 110,
+    m2Volt = 110,
+}) => {
+    const [pair, setPair] = useState<SyncPair>(isParallel ? 'M1_M2' : 'INV_BYP');
+
+    // Compute shortest-arc angular difference in [0, 180]
+    const calcDiffDeg = (a: number, b: number) => {
+        let d = Math.abs(a - b) % 360;
+        if (d > 180) d = 360 - d;
+        return d;
     };
 
+    // Derive active pair telemetry
+    let phaseA = inverterPhase;
+    let phaseB = bypassPhase;
+    let freqDiff = Math.abs(inverterFreq - bypassFreq);
+    let voltDiff = Math.abs(inverterVolt - bypassVolt);
+    let labelA = 'INV';
+    let labelB = 'BYP';
+
+    if (pair === 'MAINS_BYP') {
+        phaseA = bypassPhase;
+        phaseB = bypassPhase;
+        freqDiff = 0.0;
+        // Transformer tap & impedance drop gives realistic small delta when both live
+        voltDiff = utilityVolt > 50 && bypassVolt > 50 ? Math.abs(utilityVolt * (110 / 415) - bypassVolt) + 0.3 : Math.abs(utilityVolt - bypassVolt);
+        labelA = 'MAINS';
+        labelB = 'BYP';
+    } else if (pair === 'M1_M2' && isParallel) {
+        phaseA = inverterPhase;
+        // Realistic inter-module CAN-bus droop jitter (±0.2°)
+        phaseB = (inverterPhase + Math.sin(Date.now() / 1400) * 0.22 + 360) % 360;
+        freqDiff = m1Volt > 90 && m2Volt > 90 ? 0.01 : Math.abs(inverterFreq - bypassFreq);
+        voltDiff = Math.abs(m1Volt - m2Volt);
+        labelA = 'MOD 1';
+        labelB = 'MOD 2';
+    }
+
+    const phaseDiff = calcDiffDeg(phaseA, phaseB);
+    const bothSourcesLive =
+        pair === 'MAINS_BYP'
+            ? utilityVolt > 350 && bypassVolt > 90
+            : pair === 'M1_M2'
+            ? m1Volt > 90 && m2Volt > 90
+            : inverterVolt > 90 && bypassVolt > 90;
+
+    const computedStatus: 'SYNCED' | 'DRIFTING' | 'OUT_OF_SYNC' =
+        !bothSourcesLive
+            ? 'OUT_OF_SYNC'
+            : pair === 'INV_BYP' && rawSyncStatus === 'OUT_OF_SYNC' && phaseDiff >= 10
+            ? 'OUT_OF_SYNC'
+            : phaseDiff < 2 && freqDiff < 0.1
+            ? 'SYNCED'
+            : phaseDiff < 10 && freqDiff < 0.3
+            ? 'DRIFTING'
+            : 'OUT_OF_SYNC';
+
+    const sync25Permissive = bothSourcesLive && phaseDiff < 5 && freqDiff < 0.25 && voltDiff < 10;
+
     const statusColors = {
-        SYNCED: '#22c55e',   // Green
-        DRIFTING: '#f59e0b', // Amber
-        OUT_OF_SYNC: '#ef4444' // Red
+        SYNCED: '#22c55e',
+        DRIFTING: '#f59e0b',
+        OUT_OF_SYNC: '#ef4444',
     };
 
     const statusLabel = {
-        SYNCED: 'Phase Synced',
-        DRIFTING: 'Syncing...',
-        OUT_OF_SYNC: 'No Sync'
+        SYNCED: 'SYNCED',
+        DRIFTING: 'SLIPPING',
+        OUT_OF_SYNC: 'OUT OF SYNC',
     };
 
-    const StatusIcon = syncStatus === 'SYNCED' ? ShieldCheck : (syncStatus === 'DRIFTING' ? Activity : ZapOff);
+    const StatusIcon = computedStatus === 'SYNCED' ? ShieldCheck : computedStatus === 'DRIFTING' ? Activity : ZapOff;
 
-    // Phases A, B, C are 120 degrees apart
+    // Compact 98x98 SVG dial so everything fits cleanly in h-36 (144px dock)
+    const size = 98;
+    const center = size / 2;
+    const radius = 36;
+
+    const getPoint = (angleDeg: number, len: number) => {
+        const rad = (angleDeg - 90) * (Math.PI / 180);
+        return {
+            x: center + len * Math.cos(rad),
+            y: center + len * Math.sin(rad),
+        };
+    };
+
     const phases = [0, 120, 240];
-    const phaseLabels = ['L1', 'L2', 'L3'];
+
+    // Sync beat needle angle at 12 o'clock (0 deg = top)
+    let signedSlip = ((phaseA - phaseB + 540) % 360) - 180;
+    const needleTip = getPoint(signedSlip, radius - 3);
 
     return (
-        <div className="bg-slate-900/80 border border-slate-700/50 rounded-xl p-4 flex flex-col items-center gap-3 backdrop-blur-md shadow-2xl relative overflow-hidden group">
-            {/* Background scanner lines */}
-            <div className="absolute inset-0 pointer-events-none opacity-5 bg-[linear-gradient(0deg,transparent_24%,rgba(255,255,255,.05)_25%,rgba(255,255,255,.05)_26%,transparent_27%,transparent_74%,rgba(255,255,255,.05)_75%,rgba(255,255,255,.05)_76%,transparent_77%,transparent)] bg-[length:100%_40px]"></div>
-
-            <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-2">
-                    <div className="w-1.5 h-4 bg-blue-500 rounded-full"></div>
-                    <h3 className="text-xs font-bold text-slate-300 uppercase tracking-tighter">{title}</h3>
-                </div>
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/40 border border-slate-700/50">
-                    <StatusIcon size={12} className={syncStatus === 'OUT_OF_SYNC' ? 'text-red-500' : 'text-blue-400 rotate-animation'} />
-                    <span className="text-[10px] font-mono text-slate-400">IEEE-519</span>
-                </div>
-            </div>
-
-            <div className="relative">
+        <div className="w-full h-full px-3 py-1.5 flex items-center gap-3 bg-slate-950/60 select-none overflow-hidden">
+            {/* LEFT: Compact Circular Synchroscope Dial */}
+            <div className="relative shrink-0 flex items-center justify-center">
                 <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-                    {/* Dial Background */}
-                    <circle cx={center} cy={center} r={radius + 10} fill="none" stroke="#1e293b" strokeWidth="1" strokeDasharray="2 4" />
-                    <circle cx={center} cy={center} r={radius} fill="none" stroke="#334155" strokeWidth="0.5" />
-                    
-                    {/* Grid Axes */}
-                    <line x1={center - radius - 10} y1={center} x2={center + radius + 10} y2={center} stroke="#1e293b" strokeWidth="0.5" />
-                    <line x1={center} y1={center - radius - 10} x2={center} y2={center + radius + 10} stroke="#1e293b" strokeWidth="0.5" />
+                    {/* Outer Dial & ±5° Green Sync Window at 12 o'clock */}
+                    <circle cx={center} cy={center} r={radius + 6} fill="#020617" stroke="#1e293b" strokeWidth="1.5" />
+                    <path
+                        d={`M ${getPoint(-8, radius + 6).x} ${getPoint(-8, radius + 6).y} A ${radius + 6} ${radius + 6} 0 0 1 ${getPoint(8, radius + 6).x} ${getPoint(8, radius + 6).y}`}
+                        fill="none"
+                        stroke="#22c55e"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                    />
+                    <circle cx={center} cy={center} r={radius} fill="none" stroke="#334155" strokeWidth="0.75" strokeDasharray="2 3" />
 
-                    {/* Degree Ticks */}
-                    {[0, 90, 180, 270].map(deg => {
-                        const p = getPoint(deg, radius + 15);
-                        return (
-                            <text key={deg} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="middle" className="text-[8px] fill-slate-600 font-mono">
-                                {deg}°
-                            </text>
-                        );
-                    })}
+                    {/* Crosshairs */}
+                    <line x1={center - radius - 4} y1={center} x2={center + radius + 4} y2={center} stroke="#1e293b" strokeWidth="0.75" />
+                    <line x1={center} y1={center - radius - 4} x2={center} y2={center + radius + 4} stroke="#1e293b" strokeWidth="0.75" />
 
-                    {/* BYPASS VECTORS (Static or slowly moving) */}
+                    {/* Reference Source B Phasors (Slate Dashed) */}
                     {phases.map((offset, i) => {
-                        const p = getPoint(bypassPhase + offset, radius - 5);
+                        const p = getPoint(phaseB + offset, radius - 4);
                         return (
-                            <g key={`byp-${i}`}>
-                                <motion.line
-                                    x1={center} y1={center} x2={p.x} y2={p.y}
-                                    stroke="#475569" strokeWidth="2" strokeDasharray="4 2"
-                                    animate={{ x2: p.x, y2: p.y }}
-                                    transition={{ type: 'spring', stiffness: 100, damping: 20 }}
-                                />
-                                <text x={p.x} y={p.y} dx={5} dy={5} className="text-[8px] fill-slate-500 font-bold">{phaseLabels[i]}</text>
-                            </g>
+                            <line
+                                key={`b-${i}`}
+                                x1={center}
+                                y1={center}
+                                x2={p.x}
+                                y2={p.y}
+                                stroke="#64748b"
+                                strokeWidth="1.5"
+                                strokeDasharray="3 2"
+                            />
                         );
                     })}
 
-                    {/* INVERTER VECTORS (Primary dynamic visual) */}
+                    {/* Active Source A Phasors */}
                     {phases.map((offset, i) => {
-                        const p = getPoint(inverterPhase + offset, radius);
+                        const p = getPoint(phaseA + offset, radius - 2);
                         return (
-                            <g key={`inv-${i}`}>
-                                <motion.line
-                                    x1={center} y1={center} x2={p.x} y2={p.y}
-                                    stroke={statusColors[syncStatus]}
-                                    strokeWidth="3"
-                                    strokeLinecap="round"
-                                    animate={{ x2: p.x, y2: p.y }}
-                                    transition={{ type: 'spring', stiffness: 120, damping: 15 }}
-                                    className="filter drop-shadow-[0_0_3px_rgba(34,197,94,0.5)]"
-                                />
-                                {/* Vector Arrowhead */}
-                                <motion.circle
-                                    cx={p.x} cy={p.y} r="2"
-                                    fill="white"
-                                    animate={{ cx: p.x, cy: p.y }}
-                                />
-                            </g>
+                            <motion.line
+                                key={`a-${i}`}
+                                x1={center}
+                                y1={center}
+                                x2={p.x}
+                                y2={p.y}
+                                stroke={statusColors[computedStatus]}
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                animate={{ x2: p.x, y2: p.y }}
+                                transition={{ type: 'spring', stiffness: 140, damping: 18 }}
+                            />
                         );
                     })}
 
-                    {/* Center Point */}
-                    <circle cx={center} cy={center} r="3" fill="#64748b" />
+                    {/* Sync Beat Needle (points straight up 12 o'clock when Δφ = 0°) */}
+                    <line
+                        x1={center}
+                        y1={center}
+                        x2={needleTip.x}
+                        y2={needleTip.y}
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        opacity="0.9"
+                    />
+                    <circle cx={center} cy={center} r="3" fill={statusColors[computedStatus]} />
                 </svg>
+            </div>
 
-                {/* Overlaid Sync Badge */}
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                     <div className="flex flex-col items-center justify-center">
-                        <div className={`text-[10px] font-bold px-2 py-0.5 rounded border transition-colors duration-500`}
-                             style={{ 
-                                backgroundColor: `${statusColors[syncStatus]}20`, 
-                                borderColor: `${statusColors[syncStatus]}40`,
-                                color: statusColors[syncStatus]
-                             }}>
-                            {statusLabel[syncStatus]}
+            {/* RIGHT: Sync Pair Selector + Live Metrics + ANSI-25 Permissive */}
+            <div className="flex-1 min-w-0 flex flex-col justify-between h-full py-0.5">
+                {/* Header & Pair Selector Pills */}
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                        {isParallel ? (
+                            <>
+                                <button
+                                    onClick={() => setPair('M1_M2')}
+                                    className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${pair === 'M1_M2' ? 'bg-cyan-900/70 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'}`}
+                                >
+                                    M1↔M2
+                                </button>
+                                <button
+                                    onClick={() => setPair('INV_BYP')}
+                                    className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${pair === 'INV_BYP' ? 'bg-cyan-900/70 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'}`}
+                                >
+                                    BUS↔BYP
+                                </button>
+                                <button
+                                    onClick={() => setPair('MAINS_BYP')}
+                                    className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${pair === 'MAINS_BYP' ? 'bg-cyan-900/70 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'}`}
+                                >
+                                    MAINS↔BYP
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <button
+                                    onClick={() => setPair('INV_BYP')}
+                                    className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${pair === 'INV_BYP' ? 'bg-cyan-900/70 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'}`}
+                                >
+                                    INV↔BYP
+                                </button>
+                                <button
+                                    onClick={() => setPair('MAINS_BYP')}
+                                    className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${pair === 'MAINS_BYP' ? 'bg-cyan-900/70 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'}`}
+                                >
+                                    MAINS↔BYP
+                                </button>
+                            </>
+                        )}
+                    </div>
+
+                    <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/70 shrink-0">
+                        <StatusIcon size={11} style={{ color: statusColors[computedStatus] }} />
+                        <span className="text-[9px] font-mono font-bold" style={{ color: statusColors[computedStatus] }}>
+                            {statusLabel[computedStatus]}
+                        </span>
+                    </div>
+                </div>
+
+                {/* 3-Metric Strip */}
+                <div className="grid grid-cols-3 gap-1.5 my-1">
+                    <div className="bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
+                        <div className="text-[8px] text-slate-500 font-bold uppercase">Δφ ({labelA}/{labelB})</div>
+                        <div className={`text-xs font-mono font-black ${phaseDiff < 2 ? 'text-green-400' : phaseDiff < 5 ? 'text-amber-400' : 'text-red-400'}`}>
+                            {phaseDiff.toFixed(1)}°
                         </div>
-                     </div>
+                    </div>
+                    <div className="bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
+                        <div className="text-[8px] text-slate-500 font-bold uppercase">Δf Slip</div>
+                        <div className={`text-xs font-mono font-black ${freqDiff < 0.1 ? 'text-green-400' : freqDiff < 0.25 ? 'text-amber-400' : 'text-red-400'}`}>
+                            {freqDiff.toFixed(2)} Hz
+                        </div>
+                    </div>
+                    <div className="bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
+                        <div className="text-[8px] text-slate-500 font-bold uppercase">ΔV Match</div>
+                        <div className={`text-xs font-mono font-black ${voltDiff < 5 ? 'text-green-400' : voltDiff < 10 ? 'text-amber-400' : 'text-red-400'}`}>
+                            {voltDiff.toFixed(1)} V
+                        </div>
+                    </div>
                 </div>
-            </div>
 
-            <div className="w-full grid grid-cols-2 gap-2 text-[10px] items-center">
-                <div className="flex flex-col gap-0.5">
-                    <span className="text-slate-500 uppercase text-[8px] font-bold tracking-wider">Source Diff.</span>
-                    <span className={`font-mono font-bold ${syncStatus === 'SYNCED' ? 'text-green-400' : 'text-amber-400'}`}>
-                        {(() => {
-                            let diff = Math.abs(inverterPhase - bypassPhase) % 360;
-                            if (diff > 180) diff = 360 - diff;
-                            return diff.toFixed(1);
-                        })()}°
+                {/* ANSI-25 Sync-Check Relay Status Bar */}
+                <div className="flex items-center justify-between text-[9px] font-mono">
+                    <span className={`px-2 py-0.5 rounded border font-bold ${sync25Permissive ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300' : 'bg-red-950/70 border-red-500/50 text-red-300'}`}>
+                        {sync25Permissive ? '✓ ANSI-25: PERMISSIVE (CLOSE OK)' : '✕ ANSI-25: TRANSFER BLOCKED'}
                     </span>
-                </div>
-                <div className="flex flex-col gap-0.5 items-end">
-                    <span className="text-slate-500 uppercase text-[8px] font-bold tracking-wider">Sync Tolerance</span>
-                    <span className="font-mono text-slate-300">±2.0°</span>
-                </div>
-            </div>
-            
-            {/* Legend */}
-            <div className="w-full pt-2 border-t border-slate-700/30 flex justify-between">
-                <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-0.5 bg-slate-600 rounded-full"></div>
-                    <span className="text-[8px] text-slate-500 font-bold uppercase">Bypass</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-0.5 bg-green-500 rounded-full shadow-[0_0_4px_green]"></div>
-                    <span className="text-[8px] text-slate-500 font-bold uppercase">Inverter</span>
+                    <span className="text-slate-500 hidden sm:inline">TOL: ±5.0° / ±0.25Hz</span>
                 </div>
             </div>
         </div>
