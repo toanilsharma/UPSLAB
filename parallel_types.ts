@@ -122,10 +122,14 @@ export interface ParallelSimulationState {
     faults: {
         epo: boolean; // Emergency Power Off
         mainsFailure: boolean;
+        bypassFailure?: boolean;
         module1RectFault: boolean;
         module1InvFault: boolean;
         module2RectFault: boolean;
         module2InvFault: boolean;
+        dcBusShortCircuit?: boolean;
+        outputShortCircuit?: boolean;
+        batteryFault?: boolean;
         // IEC/IEEE Standard Faults
         dcLinkCapacitorFailure: boolean;
         groundFault: boolean;
@@ -135,6 +139,7 @@ export interface ParallelSimulationState {
         loadScalePct: number;
         nonLinearLoad: boolean;
         gensetMode: boolean;
+        hvacFailure?: boolean;
     };
     alarms: string[];
     lastTick: number;

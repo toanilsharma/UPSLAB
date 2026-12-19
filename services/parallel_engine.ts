@@ -273,17 +273,24 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const totalLoadkW = load1kW + load2kW;
     s.loadKW = totalLoadkW; // Update system load KW
 
-    // Genset / Utility grid micro-wander
-    if (s.controls?.gensetMode && s.voltages.utilityInput > 0 && !s.faults.mainsFailure) {
+    // Genset / Utility / Bypass grid micro-wander
+    if (s.faults.mainsFailure) {
+        s.voltages.utilityInput = 0;
+        s.frequencies.utility = 0;
+    } else if (s.controls?.gensetMode) {
         s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04;
         s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
-        s.voltages.bypassInput = s.voltages.utilityInput;
-    } else if (!s.controls?.gensetMode && !s.faults.mainsFailure && s.voltages.utilityInput > 400) {
+    } else {
         s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
         s.voltages.utilityInput = 415 + Math.sin(now / 3100) * 0.8;
-        s.voltages.bypassInput = s.voltages.utilityInput;
-    } else if (s.voltages.utilityInput <= 0) {
-        s.frequencies.utility = 0;
+    }
+
+    if (s.faults.bypassFailure) {
+        s.voltages.bypassInput = 0;
+    } else {
+        s.voltages.bypassInput = s.controls?.gensetMode
+            ? 415 + Math.sin(now / 1400) * 4
+            : 415 + Math.sin(now / 3100) * 0.8;
     }
 
     // Correct 3-phase current formula: I = P / (sqrt(3) * V * PF)
@@ -298,24 +305,6 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
     s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((s.frequencies.utility - 50.0) * 360 * dt));
 
-    const processSync = (module: UPSModuleState) => {
-        const bypassAvailable = s.voltages.bypassInput > 400;
-        let targetFreq = 50.0;
-        if (bypassAvailable && !s.faults.syncDrift) targetFreq = s.frequencies.utility;
-
-        // PLL Frequency adjustment
-        const currentFreq = 50.0; // In a real system this would be tracked per module
-        module.staticSwitch.syncError = Math.abs(s.voltages.loadPhase - s.voltages.bypassPhase);
-        if (module.staticSwitch.syncError > 180) module.staticSwitch.syncError = 360 - module.staticSwitch.syncError;
-        
-        if (module.staticSwitch.syncError < 2) module.staticSwitch.syncStatus = 'SYNCED';
-        else if (module.staticSwitch.syncError < 10) module.staticSwitch.syncStatus = 'DRIFTING';
-        else module.staticSwitch.syncStatus = 'OUT_OF_SYNC';
-    };
-
-    processSync(s.modules.module1);
-    processSync(s.modules.module2);
-    
     // Update system load phase (tracks utility with realistic PLL micro-jitter unless syncDrift fault is active)
     if (s.faults.syncDrift) {
         s.frequencies.load = 50.0 + Math.sin(now / 3000) * 2.5;
@@ -330,6 +319,18 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         s.frequencies.load = 50.0 + Math.sin(now / 5000) * 0.05;
         s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
     }
+
+    const processSync = (module: UPSModuleState) => {
+        module.staticSwitch.syncError = Math.abs(s.voltages.loadPhase - s.voltages.bypassPhase);
+        if (module.staticSwitch.syncError > 180) module.staticSwitch.syncError = 360 - module.staticSwitch.syncError;
+        
+        if (module.staticSwitch.syncError < 2) module.staticSwitch.syncStatus = 'SYNCED';
+        else if (module.staticSwitch.syncError < 10) module.staticSwitch.syncStatus = 'DRIFTING';
+        else module.staticSwitch.syncStatus = 'OUT_OF_SYNC';
+    };
+
+    processSync(s.modules.module1);
+    processSync(s.modules.module2);
 
     // Determine active modules and bypass status
     const m1Active = s.modules.module1.inverter.status === ComponentStatus.NORMAL && s.breakers[ParallelBreakerId.Q4_1] && !s.modules.module1.staticSwitch.isIsolated;
@@ -347,7 +348,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         {
             mainInput: s.breakers[ParallelBreakerId.Q1_1],
             bypassInput: s.breakers[ParallelBreakerId.Q2_1],
-            batteryBreaker: s.breakers[ParallelBreakerId.QF1_1],
+            batteryBreaker: s.breakers[ParallelBreakerId.QF1_1] && !s.faults.batteryFault,
             output: s.breakers[ParallelBreakerId.Q4_1]
         },
         m1Active ? (totalLoadAmps / (m1Active && m2Active ? 2 : 1)) : 0,
@@ -363,7 +364,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         {
             mainInput: s.breakers[ParallelBreakerId.Q1_2],
             bypassInput: s.breakers[ParallelBreakerId.Q2_2],
-            batteryBreaker: s.breakers[ParallelBreakerId.QF1_2],
+            batteryBreaker: s.breakers[ParallelBreakerId.QF1_2] && !s.faults.batteryFault,
             output: s.breakers[ParallelBreakerId.Q4_2]
         },
         m2Active ? (totalLoadAmps / (m1Active && m2Active ? 2 : 1)) : 0,
@@ -371,6 +372,35 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         now,
         'NONE'
     );
+
+    // Apply Battery Fault, DC Capacitor Ripple, and DC Bus Short Circuit
+    if (s.faults.batteryFault) {
+        s.modules.module1.battery.voltage = 0;
+        s.modules.module1.battery.current = 0;
+        s.modules.module2.battery.voltage = 0;
+        s.modules.module2.battery.current = 0;
+    }
+    if (s.faults.dcLinkCapacitorFailure) {
+        const ripple100Hz = Math.sin((now / 1000) * 2 * Math.PI * 100) * 50;
+        if (s.modules.module1.dcBusVoltage > 0) s.modules.module1.dcBusVoltage = Math.max(0, s.modules.module1.dcBusVoltage + ripple100Hz);
+        if (s.modules.module2.dcBusVoltage > 0) s.modules.module2.dcBusVoltage = Math.max(0, s.modules.module2.dcBusVoltage + ripple100Hz);
+    }
+    if (s.faults.dcBusShortCircuit) {
+        s.breakers[ParallelBreakerId.Q1_1] = false;
+        s.breakers[ParallelBreakerId.Q1_2] = false;
+        s.breakers[ParallelBreakerId.QF1_1] = false;
+        s.breakers[ParallelBreakerId.QF1_2] = false;
+        s.modules.module1.dcBusVoltage = 0;
+        s.modules.module2.dcBusVoltage = 0;
+        s.modules.module1.rectifier.status = ComponentStatus.FAULT;
+        s.modules.module1.rectifier.voltageOut = 0;
+        s.modules.module1.inverter.status = ComponentStatus.FAULT;
+        s.modules.module1.inverter.voltageOut = 0;
+        s.modules.module2.rectifier.status = ComponentStatus.FAULT;
+        s.modules.module2.rectifier.voltageOut = 0;
+        s.modules.module2.inverter.status = ComponentStatus.FAULT;
+        s.modules.module2.inverter.voltageOut = 0;
+    }
 
     // --- STATIC SWITCH LOGIC FOR EACH MODULE ---
     const processStaticSwitch = (module: UPSModuleState, bypassAvailable: boolean) => {
@@ -405,8 +435,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         }
     };
 
-    const bypass1Available = utilityLive && s.breakers[ParallelBreakerId.Q2_1];
-    const bypass2Available = utilityLive && s.breakers[ParallelBreakerId.Q2_2];
+    const bypass1Available = s.voltages.bypassInput > 400 && s.breakers[ParallelBreakerId.Q2_1];
+    const bypass2Available = s.voltages.bypassInput > 400 && s.breakers[ParallelBreakerId.Q2_2];
 
     processStaticSwitch(s.modules.module1, bypass1Available);
     processStaticSwitch(s.modules.module2, bypass2Available);
@@ -415,9 +445,21 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     const m1Maintenance = s.breakers[ParallelBreakerId.Q3_1];
     const m2Maintenance = s.breakers[ParallelBreakerId.Q3_2];
 
-    if (m1Maintenance || m2Maintenance) {
+    if (s.faults.outputShortCircuit) {
+        s.breakers[ParallelBreakerId.Q4_1] = false;
+        s.breakers[ParallelBreakerId.Q4_2] = false;
+        s.breakers[ParallelBreakerId.Load1] = false;
+        s.breakers[ParallelBreakerId.Load2] = false;
+        s.voltages.loadBus = 0;
+        s.modules.module1.inverter.status = ComponentStatus.FAULT;
+        s.modules.module1.inverter.voltageOut = 0;
+        s.modules.module2.inverter.status = ComponentStatus.FAULT;
+        s.modules.module2.inverter.voltageOut = 0;
+        s.modules.module1.inverter.loadPct = 0;
+        s.modules.module2.inverter.loadPct = 0;
+    } else if (m1Maintenance || m2Maintenance) {
         // SYSTEM ON MAINTENANCE BYPASS (415V -> 110V bypass transformer)
-        s.voltages.loadBus = utilityInput * (110 / 415);
+        s.voltages.loadBus = s.voltages.bypassInput * (110 / 415);
         s.modules.module1.inverter.loadPct = 0;
         s.modules.module2.inverter.loadPct = 0;
         s.modules.module1.rectifier.loadPct = 5;
@@ -504,7 +546,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
             if (m1BypassActive || m2BypassActive) {
                 // On bypass mode (415V -> 110V bypass transformer)
-                s.voltages.loadBus = utilityInput * (110 / 415);
+                s.voltages.loadBus = s.voltages.bypassInput * (110 / 415);
                 s.modules.module1.inverter.loadPct = 0;
                 s.modules.module2.inverter.loadPct = 0;
             } else {
@@ -538,8 +580,9 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     }
 
     // --- THERMAL MODELS ---
+    const roomAmbient = s.controls?.hvacFailure ? 42 : AMBIENT_TEMP;
     const updateTemp = (currentTemp: number, loadPct: number, isRunning: boolean): number => {
-        const targetTemp = isRunning ? (AMBIENT_TEMP + (loadPct * 0.6)) : AMBIENT_TEMP;
+        const targetTemp = isRunning ? (roomAmbient + (loadPct * 0.6)) : roomAmbient;
         const diff = targetTemp - currentTemp;
         return currentTemp + (diff * (diff > 0 ? THERMAL_MASS : COOLING_FACTOR));
     };
@@ -644,6 +687,13 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     // Fault Alarms
     if (s.faults.epo) s.alarms.push('CRITICAL: EPO ACTIVATED');
     if (s.faults.mainsFailure) s.alarms.push('ALARM: UTILITY POWER FAILURE');
+    if (s.faults.bypassFailure) s.alarms.push('ALARM: BYPASS SUPPLY FAILURE');
+    if (s.faults.batteryFault) s.alarms.push('ALARM: BATTERY STRING FAULT');
+    if (s.faults.dcBusShortCircuit) s.alarms.push('CRITICAL: DC BUS SHORT CIRCUIT - Q1/QF1 TRIPPED');
+    if (s.faults.outputShortCircuit) s.alarms.push('CRITICAL: OUTPUT SHORT CIRCUIT - Q4 TRIPPED');
+    if (s.faults.dcLinkCapacitorFailure) s.alarms.push('DC LINK CAPACITOR ALARM');
+    if (s.faults.groundFault) s.alarms.push('GROUND FAULT DETECTED (IEEE 142)');
+    if (s.faults.syncDrift) s.alarms.push('SYNC ERROR - TRANSFER BLOCKED');
 
     return s;
 };

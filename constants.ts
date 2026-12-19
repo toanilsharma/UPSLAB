@@ -80,6 +80,11 @@ export const INITIAL_STATE: SimulationState = {
     dcLinkCapacitorFailure: false,
     groundFault: false,
     syncDrift: false,
+    mainsFailure: false,
+    bypassFailure: false,
+    dcBusShortCircuit: false,
+    outputShortCircuit: false,
+    batteryFault: false,
   },
   controls: {
     loadScalePct: 100,

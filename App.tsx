@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Home, RotateCcw, Zap, BookOpen, SlidersHorizontal, Volume2, VolumeX, OctagonAlert } from 'lucide-react';
 import { SLD } from './components/SLD';
 import { Waveforms } from './components/Waveforms';
 import { ProcedurePanel } from './components/ProcedurePanel';
 import { Faceplate } from './components/Faceplate';
 import { Dashboard } from './components/Dashboard';
+import { FaultDropdown, FaultOption } from './components/FaultDropdown';
 import { VectorDiagram } from './components/VectorDiagram';
 import { MobileNav, MobileTab } from './components/MobileNav';
 import { MobileHUD } from './components/MobileHUD';
@@ -49,6 +51,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
     const [selectedComp, setSelectedComp] = useState<string | null>(null);
     const [blockedBreakerId, setBlockedBreakerId] = useState<BreakerId | null>(null);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
+    const [muted, setMuted] = useState(!audioService.isEnabled());
+    const [epoArmed, setEpoArmed] = useState(false);
 
     // LOGS & BOTTOM DOCK (Default to SYNC)
     const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -414,67 +418,131 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
             {/* LEFT COLUMN: SIMULATION */}
             <div className="flex-1 flex flex-col p-0 h-full min-h-0 min-w-0 relative">
 
-                {/* Top Bar: Header & Gauges - HIDDEN ON MOBILE (Replaced by HUD) */}
+                {/* TOP SLIM SCADA HEADER - HIDDEN ON MOBILE (Replaced by HUD) */}
                 {!isMobile && (
-                    <div className="flex-none flex justify-between items-center bg-slate-900 border-b border-cyan-500/20 shadow-lg z-10 px-3 py-1.5 h-18">
-                        <div className="flex flex-col justify-center cursor-pointer group shrink-0" onClick={onReturnToMenu}>
-                            <h1 className="text-lg font-black italic pl-2 pr-1 text-slate-100 tracking-tighter leading-none group-hover:text-cyan-400 transition-colors">SafeOps <span className="text-cyan-500">UPS</span> <span className="text-xs font-normal text-slate-400">SINGLE</span></h1>
-                            <div className="text-[9px] text-cyan-400/80 font-mono tracking-wider mt-0.5 pl-2 uppercase">IEC 62040-3 VFI-SS-111</div>
-                            <div className="text-[10px] text-slate-400 font-mono tracking-wider mt-0.5 pl-2 group-hover:text-cyan-500 transition-colors">
-                                {state.upsMode} / 110V / 50Hz
+                    <div className="flex-none flex flex-col bg-slate-900 border-b border-cyan-500/30 shadow-lg z-10">
+                        {/* Identity, Mode Pill, Inline Alarm Pill, & Lucide Command Bar */}
+                        <div className="h-11 px-3 flex items-center justify-between gap-2 bg-slate-950/80">
+                            <div className="flex items-center gap-2.5 shrink-0">
+                                <div className="flex items-center gap-1.5 cursor-pointer group" onClick={onReturnToMenu} title="Return to Mode Selector">
+                                    <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">
+                                        SafeOps <span className="text-cyan-400">UPS</span>
+                                    </h1>
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-white border border-cyan-500/40">SINGLE</span>
+                                </div>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
+                                    state.upsMode === UPSMode.ONLINE ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200' :
+                                    state.upsMode === UPSMode.BATTERY_MODE ? 'bg-orange-950/80 border-orange-400/70 text-orange-200 animate-pulse' :
+                                    state.upsMode === UPSMode.STATIC_BYPASS || state.upsMode === UPSMode.MAINT_BYPASS ? 'bg-amber-950/80 border-amber-400/60 text-amber-200' :
+                                    state.upsMode === UPSMode.EMERGENCY_SHUTDOWN || state.upsMode === UPSMode.FAULT_LOCKOUT ? 'bg-red-950/90 border-red-400 text-red-200 animate-pulse' :
+                                    'bg-slate-800 border-slate-600 text-slate-100'
+                                }`}>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                                    {state.upsMode.replace(/_/g, ' ')}
+                                </span>
+                                <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-100">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                    110V · {state.frequencies.load.toFixed(1)}Hz
+                                </span>
                             </div>
-                        </div>
 
-                        <div className="h-full flex-1 mx-2 min-w-0 overflow-x-auto scrollbar-none">
-                            <Dashboard state={state} />
-                        </div>
+                            {/* Center: Inline ISA-18.2 Alarm Pill or Standard Badge */}
+                            <div className="flex-1 flex justify-center min-w-0 px-2">
+                                {state.alarms.length > 0 ? (
+                                    <div className={`flex items-center gap-2 px-2.5 py-0.5 rounded border text-[10px] font-mono max-w-full ${alarmsAcked ? 'bg-amber-950/70 border-amber-500/60 text-amber-100' : 'bg-red-950/90 border-red-400 text-red-100 animate-pulse'}`}>
+                                        <span className="font-black shrink-0">{alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}</span>
+                                        <span className="truncate font-bold">{state.alarms[0]}</span>
+                                        {!alarmsAcked && (
+                                            <button
+                                                onClick={() => { audioService.play('button_click'); setAlarmsAcked(true); addLog('Operator Acknowledged Active Alarms', 'ACTION'); }}
+                                                className="px-1.5 py-0.2 bg-slate-900 hover:bg-slate-800 border border-white/30 rounded text-[9px] font-bold text-white shrink-0"
+                                            >
+                                                ACK
+                                            </button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <span className="hidden xl:inline text-[10px] font-mono font-medium text-slate-200 tracking-wider uppercase">
+                                        IEC 62040-3 VFI-SS-111 · IEEE 142 · IEEE 1188
+                                    </span>
+                                )}
+                            </div>
 
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                            <button onClick={onReturnToMenu} className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-500/50 rounded text-xs font-bold text-white transition-all shadow-md" title="Return to Home Screen">
-                                🏠 <span className="hidden sm:inline">HOME</span>
-                            </button>
-                            <button onClick={() => startProcedure('')} className="flex items-center gap-1 px-3 py-1.5 bg-green-600 hover:bg-green-500 border border-green-400 rounded text-xs font-bold text-white transition-colors shadow-md" title="Reset UPS to normal running state">
-                                🔄 <span className="hidden sm:inline">RESET</span>
-                            </button>
-                            <button onClick={() => setAutoMode(!autoMode)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${autoMode ? 'bg-emerald-700 border-emerald-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title={autoMode ? "Auto-recovery ON: System auto-starts when power returns" : "Manual mode: You must start components manually"}>
-                                ⚡ <span className="hidden sm:inline">{autoMode ? 'AUTO' : 'MANUAL'}</span>
-                            </button>
-                            <button onClick={() => setShowQuickRef(!showQuickRef)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${showQuickRef ? 'bg-cyan-700 border-cyan-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title="Quick Reference Card - IEC/IEEE Thresholds">
-                                📋 <span className="hidden sm:inline">REF</span>
-                            </button>
-                            <button onClick={() => setShowInstructor(!showInstructor)} className={`flex items-center gap-1 px-3 py-1.5 rounded border text-xs font-bold transition-colors ${showInstructor ? 'bg-red-700 border-red-400 text-white' : 'bg-slate-700 border-slate-500 text-slate-300'}`} title="Instructor Panel - Inject Faults for Training">
-                                🎓 <span className="hidden sm:inline">FAULTS</span>
-                            </button>
+                            {/* Right: Uniform Lucide Action Buttons */}
+                            {(() => {
+                                const activeFaultCount = [
+                                    state.faults.mainsFailure,
+                                    state.faults.bypassFailure,
+                                    state.faults.dcBusShortCircuit,
+                                    state.faults.outputShortCircuit,
+                                    state.faults.batteryFault,
+                                    state.faults.dcLinkCapacitorFailure,
+                                    state.faults.groundFault,
+                                    state.faults.syncDrift,
+                                    state.components.rectifier.status === ComponentStatus.FAULT,
+                                    state.components.inverter.status === ComponentStatus.FAULT,
+                                    state.controls?.gensetMode,
+                                    state.controls?.ecoMode,
+                                    state.controls?.hvacFailure,
+                                ].filter(Boolean).length;
+                                return (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <button onClick={onReturnToMenu} className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-400 rounded text-[11px] font-bold text-white transition-colors" title="Home / Mode Selector">
+                                            <Home size={13} /> <span className="hidden xl:inline">HOME</span>
+                                        </button>
+                                        <button onClick={() => startProcedure('')} className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700/90 hover:bg-emerald-600 border border-emerald-400/60 rounded text-[11px] font-bold text-white transition-colors" title="Reset Simulator (R)">
+                                            <RotateCcw size={13} /> <span className="hidden xl:inline">RESET</span>
+                                        </button>
+                                        <button onClick={() => setAutoMode(!autoMode)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold transition-colors ${autoMode ? 'bg-cyan-700/90 border-cyan-400/70 text-white' : 'bg-slate-800 border-slate-600 text-slate-200'}`} title={autoMode ? 'Auto-Recovery ON' : 'Manual Mode'}>
+                                            <Zap size={13} /> <span>{autoMode ? 'AUTO' : 'MANUAL'}</span>
+                                        </button>
+                                        <button onClick={() => setShowQuickRef(!showQuickRef)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold transition-colors ${showQuickRef ? 'bg-cyan-600 border-cyan-300 text-white' : 'bg-slate-800 border-slate-600 text-slate-100 hover:text-white'}`} title="IEC/IEEE Quick Reference">
+                                            <BookOpen size={13} /> <span className="hidden lg:inline">REF</span>
+                                        </button>
+                                        <button onClick={() => setShowInstructor(!showInstructor)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold transition-colors ${showInstructor ? 'bg-red-700 border-red-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-100 hover:text-white'}`} title="Faults & Plant Lab (F)">
+                                            <SlidersHorizontal size={13} /> <span>FAULTS</span>
+                                            {activeFaultCount > 0 && (
+                                                <span className="px-1 rounded-full bg-red-500 text-white text-[9px] font-black">{activeFaultCount}</span>
+                                            )}
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                const nextMuted = !muted;
+                                                setMuted(nextMuted);
+                                                audioService.setEnabled(!nextMuted);
+                                            }}
+                                            className={`p-1.5 rounded border transition-colors ${muted ? 'bg-slate-800 border-slate-600 text-slate-300' : 'bg-slate-800 border-slate-600 text-cyan-300 hover:text-white'}`}
+                                            title={muted ? 'Unmute Audio' : 'Mute Audio'}
+                                        >
+                                            {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                if (!epoArmed) {
+                                                    setEpoArmed(true);
+                                                    setTimeout(() => setEpoArmed(false), 3000);
+                                                } else {
+                                                    setEpoArmed(false);
+                                                    audioService.play('alarm_critical');
+                                                    setState(prev => UPSController.executeCommand(prev, UPSCommand.EPO).newState);
+                                                    addLog('CRITICAL: EMERGENCY POWER OFF ACTIVATED', 'ALARM');
+                                                }
+                                            }}
+                                            className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-black transition-all ${epoArmed ? 'bg-red-600 border-white text-white animate-pulse shadow-[0_0_12px_#ef4444]' : 'bg-red-950/80 hover:bg-red-900 border-red-500/70 text-red-200'}`}
+                                            title="Two-Step Guarded Emergency Power Off"
+                                        >
+                                            <OctagonAlert size={13} /> <span>{epoArmed ? 'CONFIRM EPO' : 'EPO'}</span>
+                                        </button>
+                                    </div>
+                                );
+                            })()}
                         </div>
-                    </div>
-                )}
-
-                {/* ISA-18.2 TOP ALARM ANNUNCIATOR STRIP */}
-                {!isMobile && state.alarms.length > 0 && (
-                    <div className={`flex-none px-4 py-1 flex items-center justify-between border-b text-xs font-mono ${alarmsAcked ? 'bg-amber-950/60 border-amber-600/50 text-amber-200' : 'bg-red-950/80 border-red-500 text-red-200 animate-pulse'}`}>
-                        <div className="flex items-center gap-3 overflow-x-auto scrollbar-none">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${alarmsAcked ? 'bg-amber-600 text-black' : 'bg-red-600 text-white'}`}>
-                                {alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}
-                            </span>
-                            <span className="font-bold tracking-wide truncate">{state.alarms.join('  •  ')}</span>
-                        </div>
-                        <button
-                            onClick={() => {
-                                audioService.play('button_click');
-                                setAlarmsAcked(true);
-                                addLog('Operator Acknowledged Active Alarms', 'ACTION');
-                            }}
-                            disabled={alarmsAcked}
-                            className="ml-3 shrink-0 px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-900 hover:bg-slate-800 border border-white/20 disabled:opacity-40"
-                        >
-                            {alarmsAcked ? 'SILENCED' : 'ACK / SILENCE'}
-                        </button>
                     </div>
                 )}
 
                 {/* Instructor Panel */}
                 {showInstructor && (
-                    <div className="absolute top-24 right-4 z-40 bg-slate-900 border border-red-600/50 p-4 rounded shadow-2xl w-72 backdrop-blur-md">
+                    <div className="absolute top-12 right-4 z-40 bg-slate-900 border border-red-600/50 p-4 rounded shadow-2xl w-72 backdrop-blur-md">
                         <h3 className="text-red-400 font-bold mb-2 text-xs uppercase tracking-wider">Failure Injection</h3>
                         <div className="space-y-2">
                             <button onClick={() => injectFault('UTILITY_LOSS')} className="w-full text-left text-xs p-2 bg-slate-800 hover:bg-red-900/50 rounded border border-slate-700">Trip Mains Input</button>
@@ -683,8 +751,147 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                         )}
                     </div>
                 ) : (
-                    <>
-                        <div className="flex-1 min-h-0 relative bg-slate-900 overflow-hidden border-t border-slate-800">
+                    <div className="flex-1 flex min-h-0">
+                        {/* LHS VERTICAL TELEMETRY SIDEBAR (w-36 = 144px + Faults Lab) */}
+                        <div className="w-36 flex-none bg-slate-900/95 border-r border-slate-800">
+                            <Dashboard
+                                state={state}
+                                vertical
+                                faultSlot={
+                                    <FaultDropdown
+                                        options={[
+                                            {
+                                                id: 'mainsFailure',
+                                                label: 'Mains Input Fail',
+                                                detail: 'Utility-A 0V → Battery mode',
+                                                category: 'SOURCE',
+                                                active: Boolean(state.faults.mainsFailure),
+                                                onToggle: () => {
+                                                    setState(s => ({ ...s, faults: { ...s.faults, mainsFailure: !s.faults.mainsFailure } }));
+                                                    addLog(state.faults.mainsFailure ? 'Mains Input Restored' : 'FAULT: Mains Input Failure (Utility-A 0V)', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'bypassFailure',
+                                                label: 'Bypass Supply Fail',
+                                                detail: 'Utility-B 0V → Bypass blocked',
+                                                category: 'SOURCE',
+                                                active: Boolean(state.faults.bypassFailure),
+                                                onToggle: () => {
+                                                    setState(s => ({ ...s, faults: { ...s.faults, bypassFailure: !s.faults.bypassFailure } }));
+                                                    addLog(state.faults.bypassFailure ? 'Bypass Supply Restored' : 'FAULT: Bypass Supply Failure (Utility-B 0V)', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'gensetMode',
+                                                label: 'Genset Supply',
+                                                detail: '±0.35Hz governor hunt',
+                                                category: 'SOURCE',
+                                                active: Boolean(state.controls?.gensetMode),
+                                                onToggle: () => setState(s => ({ ...s, controls: { ...(s.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), gensetMode: !s.controls?.gensetMode } })),
+                                            },
+                                            {
+                                                id: 'dcBusShortCircuit',
+                                                label: 'DC Bus Short Circuit',
+                                                detail: 'Trips Q1 & QF1 → Static Bypass',
+                                                category: 'SHORT',
+                                                active: Boolean(state.faults.dcBusShortCircuit),
+                                                onToggle: () => {
+                                                    setState(s => ({ ...s, faults: { ...s.faults, dcBusShortCircuit: !s.faults.dcBusShortCircuit } }));
+                                                    addLog(state.faults.dcBusShortCircuit ? 'DC Bus Short Cleared' : 'CRITICAL FAULT: DC Bus Short Circuit', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'outputShortCircuit',
+                                                label: 'Output Short Circuit',
+                                                detail: 'Trips Q4 & Loads → Overcurrent',
+                                                category: 'SHORT',
+                                                active: Boolean(state.faults.outputShortCircuit),
+                                                onToggle: () => {
+                                                    setState(s => ({ ...s, faults: { ...s.faults, outputShortCircuit: !s.faults.outputShortCircuit } }));
+                                                    addLog(state.faults.outputShortCircuit ? 'Output Short Cleared' : 'CRITICAL FAULT: Output Bus Short Circuit', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'rectifierFault',
+                                                label: 'Rectifier IGBT Fault',
+                                                detail: 'Rectifier trips → Battery DC',
+                                                category: 'POWER',
+                                                active: state.components.rectifier.status === ComponentStatus.FAULT,
+                                                onToggle: () => {
+                                                    const isFault = state.components.rectifier.status === ComponentStatus.FAULT;
+                                                    setState(s => ({ ...s, components: { ...s.components, rectifier: { ...s.components.rectifier, status: isFault ? ComponentStatus.NORMAL : ComponentStatus.FAULT } } }));
+                                                    addLog(isFault ? 'Rectifier Fault Cleared' : 'FAULT: Rectifier IGBT Trip', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'inverterFault',
+                                                label: 'Inverter Module Fault',
+                                                detail: 'Inverter trips → STS Bypass',
+                                                category: 'POWER',
+                                                active: state.components.inverter.status === ComponentStatus.FAULT,
+                                                onToggle: () => {
+                                                    const isFault = state.components.inverter.status === ComponentStatus.FAULT;
+                                                    setState(s => ({ ...s, components: { ...s.components, inverter: { ...s.components.inverter, status: isFault ? ComponentStatus.NORMAL : ComponentStatus.FAULT } } }));
+                                                    addLog(isFault ? 'Inverter Fault Cleared' : 'FAULT: Inverter Module Trip', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'batteryFault',
+                                                label: 'Battery String Fault',
+                                                detail: 'Open string / 0V backup',
+                                                category: 'POWER',
+                                                active: Boolean(state.faults.batteryFault),
+                                                onToggle: () => {
+                                                    setState(s => ({ ...s, faults: { ...s.faults, batteryFault: !s.faults.batteryFault } }));
+                                                    addLog(state.faults.batteryFault ? 'Battery String Restored' : 'FAULT: Battery String Open/Fault', 'ALARM');
+                                                },
+                                            },
+                                            {
+                                                id: 'dcLinkCapacitorFailure',
+                                                label: 'DC Capacitor Fail',
+                                                detail: 'IEC 62040-3 100Hz ±50V ripple',
+                                                category: 'STD',
+                                                active: state.faults.dcLinkCapacitorFailure,
+                                                onToggle: () => injectFault('DC_CAPACITOR_FAIL'),
+                                            },
+                                            {
+                                                id: 'groundFault',
+                                                label: 'Ground Fault (HRG)',
+                                                detail: 'IEEE 142 High-Res Ground',
+                                                category: 'STD',
+                                                active: state.faults.groundFault,
+                                                onToggle: () => injectFault('GROUND_FAULT'),
+                                            },
+                                            {
+                                                id: 'syncDrift',
+                                                label: 'Sync Drift (PLL)',
+                                                detail: '±2.5Hz drift → Blocks transfer',
+                                                category: 'STD',
+                                                active: state.faults.syncDrift,
+                                                onToggle: () => injectFault('SYNC_DRIFT'),
+                                            },
+                                            {
+                                                id: 'hvacFailure',
+                                                label: 'HVAC / Overtemp',
+                                                detail: '42°C room → Thermal derate',
+                                                category: 'STD',
+                                                active: Boolean(state.controls?.hvacFailure),
+                                                onToggle: () => setState(s => ({ ...s, controls: { ...(s.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), hvacFailure: !s.controls?.hvacFailure } })),
+                                            },
+                                        ] as FaultOption[]}
+                                        onClearAll={() => {
+                                            setState(INITIAL_STATE);
+                                            addLog('All Faults Cleared - System Restored to Nominal', 'INFO');
+                                        }}
+                                    />
+                                }
+                            />
+                        </div>
+
+                        {/* CENTER SLD + BOTTOM DOCK */}
+                        <div className="flex-1 flex flex-col min-w-0">
+                            <div className="flex-1 min-h-0 relative bg-slate-900 overflow-hidden">
                             {/* Interactive SLD Hint Banner - Bottom left corner to avoid covering components */}
                             <div className="absolute bottom-2 left-2 z-30 bg-slate-800/90 px-3 py-1 rounded border border-cyan-500/40 shadow-lg">
                                 <span className="text-cyan-400 text-[10px] font-bold">💡 Click switches to toggle • Click components for faceplate</span>
@@ -774,13 +981,14 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                 </div>
                             )}
                         </div>
-                    </>
+                        </div>
+                    </div>
                 )}
             </div>
 
             {/* RIGHT COLUMN: PROCEDURES (Collapsible for Full-Width SLD) */}
             {!isMobile && (
-                <div className={`${sopCollapsed ? 'w-10' : 'w-80'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
+                <div className={`${sopCollapsed ? 'w-10' : 'w-[272px]'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
                     <button
                         onClick={() => setSopCollapsed(c => !c)}
                         className="w-full py-1.5 px-2 bg-slate-800/80 hover:bg-slate-800 border-b border-slate-700 text-[10px] font-mono font-bold text-cyan-400 flex items-center justify-center gap-1"

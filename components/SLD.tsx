@@ -344,7 +344,7 @@ const LoadBox = ({ x, y, label, isSwitchedOn, isPowered }: any) => {
 
 const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick = false, currentFlow, reverse = false }: { d: string, energized: boolean, voltageLevel?: '415V' | '225DC' | '110V' | 'BYP', warning?: boolean, thick?: boolean, currentFlow?: number, reverse?: boolean }) => {
     const isFlowing = energized && currentFlow !== undefined && Math.abs(currentFlow) > 0;
-    const strokeWidth = isFlowing ? (thick ? 5.5 : 3.5) : (energized ? (thick ? 3.5 : 2.5) : 2.5);
+    const strokeWidth = isFlowing ? (thick ? 5.5 : 3.5) : (energized ? (thick ? 3.5 : 3) : 2.5);
     
     const levelColorMap = {
         '415V': '#38bdf8',   // Cyan-400 (Utility 415V AC)
@@ -357,8 +357,9 @@ const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick
         ? (warning ? '#f59e0b' : levelColorMap[voltageLevel])
         : '#64748b';
 
-    // Differentiate: Live + Flowing (1.0) vs Live + Zero Flow Standby (0.42) vs Dead (0.18)
-    const baseOpacity = energized ? (isFlowing ? 1.0 : 0.42) : 0.18;
+    // 3-tier unmistakable hierarchy:
+    // Flowing = 1.0 + packets | Live Potential (no flow) = 0.88 + soft glow | Dead (0V) = 0.48 clear slate
+    const baseOpacity = energized ? (isFlowing ? 1.0 : 0.88) : 0.48;
     const flowColor = warning ? '#fef08a' : '#ffffff';
     
     const absFlow = Math.abs(currentFlow || 0);
@@ -368,14 +369,14 @@ const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick
 
     return (
         <>
-            {/* Outer luminous glow halo when carrying load */}
-            {isFlowing && (
+            {/* Soft voltage halo on any live conductor (distinguishes LIVE vs DEAD 0V) */}
+            {energized && (
                 <path
                     d={d}
                     fill="none"
                     stroke={baseColor}
                     strokeWidth={strokeWidth + 4}
-                    opacity={0.18}
+                    opacity={isFlowing ? 0.20 : 0.10}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 />
@@ -575,7 +576,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
 
             {/* Instructions Overlay */}
             <div className="absolute bottom-12 left-4 bg-slate-900/90 p-2.5 rounded border border-slate-700 backdrop-blur pointer-events-none z-10 shadow-lg">
-                <div className="text-[10px] text-slate-400 font-bold mb-1.5 border-b border-slate-700 pb-1">LEGEND (SOLID = LIVE • DOT = FLOW)</div>
+                <div className="text-[10px] text-slate-400 font-bold mb-1.5 border-b border-slate-700 pb-1">LEGEND (BRIGHT = LIVE • SLATE = 0V • DOT = FLOW)</div>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
                     <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-sky-400"></div><span>415V AC</span></div>
                     <div className="flex items-center gap-1.5"><div className="w-4 h-1 bg-amber-500"></div><span>BYPASS</span></div>
@@ -619,14 +620,16 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 {/* Input Feeds */}
                 <PowerLine d="M50,140 L160,140" energized={utilityLive} voltageLevel="415V" thick currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
                 <ThreePhaseTick x={70} y={140} color="#38bdf8" />
-                <text x="50" y="125" className="fill-sky-400 text-xs font-bold">UTILITY INPUT 415V</text>
+                <circle cx="42" cy="121" r="3.5" fill={utilityLive ? '#22c55e' : '#ef4444'} />
+                <text x="50" y="125" className={`text-xs font-bold ${utilityLive ? 'fill-sky-400' : 'fill-slate-500'}`}>UTILITY INPUT {utilityLive ? '415V (LIVE)' : '0V (OFF)'}</text>
 
                 {/* Single Common Bypass Step-Down Transformer (415V -> 110V) feeding both Q3 & Q2 - Always charged when bypass live */}
                 <PowerLine d="M50,80 L82,80" energized={bypassLive} voltageLevel="415V" currentFlow={bypassLive && (bypassPostQ2 || q3Live) ? Math.max(25, outputAmps) : (bypassLive ? 15 : 0)} />
                 <ThreePhaseTick x={64} y={80} color="#38bdf8" />
                 <PowerLine d="M102,80 L160,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={bypassPostQ2 && !stsInverter && !q3Live ? outputAmps : 0} />
                 <text x="142" y="96" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
-                <text x="36" y="54" className="fill-sky-400 text-[11px] font-bold">BYPASS 415V</text>
+                <circle cx="28" cy="50" r="3.5" fill={bypassLive ? '#22c55e' : '#ef4444'} />
+                <text x="36" y="54" className={`text-[11px] font-bold ${bypassLive ? 'fill-sky-400' : 'fill-slate-500'}`}>BYPASS {bypassLive ? '415V (LIVE)' : '0V (OFF)'}</text>
 
                 {/* Rectifier Section */}
                 <PowerLine d="M160,140 L220,140" energized={inputToRect} voltageLevel="415V" currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
@@ -637,6 +640,18 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 <PowerLine d="M350,140 L350,260" energized={dcBusLive} voltageLevel="225DC" thick currentFlow={dcBusLive && (invActive || battAmps > 1) ? (invActive ? outputAmps : 0) + battAmps : 0} />
                 <Capacitor x={350} y={195} fault={faults.dcLinkCapacitorFailure} />
                 <text x="366" y="185" className="fill-yellow-400 text-xs font-bold">+ DC LINK 225V</text>
+                {faults.dcBusShortCircuit && (
+                    <g transform="translate(350, 162)">
+                        <rect x="-42" y="-10" width="84" height="16" rx="3" fill="#7f1d1d" stroke="#ef4444" strokeWidth="1.5" className="animate-pulse" />
+                        <text x="0" y="2" textAnchor="middle" className="fill-red-200 text-[8.5px] font-black">⚡ DC SHORT</text>
+                    </g>
+                )}
+                {faults.batteryFault && (
+                    <g transform="translate(350, 388)">
+                        <rect x="-44" y="-8" width="88" height="15" rx="3" fill="#7f1d1d" stroke="#ef4444" strokeWidth="1.2" className="animate-pulse" />
+                        <text x="0" y="3" textAnchor="middle" className="fill-red-200 text-[8px] font-black">BATT FAULT</text>
+                    </g>
+                )}
                 <text x="322" y="232" className="fill-slate-400 text-[10px] font-mono font-bold">−</text>
                 <GroundIndicator x={368} y={240} fault={faults.groundFault} />
 
@@ -671,6 +686,12 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 <Node x={620} y={110} />
                 <PowerLine d="M620,110 L790,110" energized={loadLive} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} thick currentFlow={loadLive ? outputAmps : 0} />
                 <ThreePhaseTick x={720} y={110} color="#4ade80" />
+                {faults.outputShortCircuit && (
+                    <g transform="translate(720, 90)">
+                        <rect x="-48" y="-9" width="96" height="16" rx="3" fill="#7f1d1d" stroke="#ef4444" strokeWidth="1.5" className="animate-pulse" />
+                        <text x="0" y="2" textAnchor="middle" className="fill-red-200 text-[8.5px] font-black">⚡ OUTPUT SHORT</text>
+                    </g>
+                )}
 
                 {/* Load Drops (Breakers to Loads) */}
                 <Node x={670} y={110} />

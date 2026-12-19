@@ -97,18 +97,26 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     const b = s.breakers;
 
-    // --- 0. GENSET / UTILITY SOURCE DYNAMICS ---
-    if (s.controls?.gensetMode && s.voltages.utilityInput > 0) {
+    // --- 0. GENSET / UTILITY / BYPASS SOURCE DYNAMICS ---
+    if (s.faults.mainsFailure) {
+        s.voltages.utilityInput = 0;
+        s.frequencies.utility = 0;
+    } else if (s.controls?.gensetMode) {
         s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04; // ±0.35Hz genset governor hunt
         s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
-        s.voltages.bypassInput = s.voltages.utilityInput;
-    } else if (!s.controls?.gensetMode && s.voltages.utilityInput > 400) {
+    } else {
         // Real utility grid micro-wander (±0.02Hz, ±0.8V)
         s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
         s.voltages.utilityInput = 415 + Math.sin(now / 3100) * 0.8;
-        s.voltages.bypassInput = s.voltages.utilityInput;
-    } else if (s.voltages.utilityInput <= 0) {
-        s.frequencies.utility = 0;
+    }
+
+    // Dual-feed Bypass Supply (Utility-B): independent of Mains (Utility-A) unless bypassFailure
+    if (s.faults.bypassFailure) {
+        s.voltages.bypassInput = 0;
+    } else {
+        s.voltages.bypassInput = s.controls?.gensetMode
+            ? 415 + Math.sin(now / 1400) * 4
+            : 415 + Math.sin(now / 3100) * 0.8;
     }
 
     // --- 1. INPUT STAGE ---
@@ -169,7 +177,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     s.components.rectifier.kva = (s.components.rectifier.loadPct * 300 * s.voltages.utilityInput / 1000) / s.components.rectifier.pf;
 
     // --- 2. DC BUS & BATTERY PHYSICS ---
-    const batteryConnected = b[BreakerId.QF1];
+    const batteryConnected = b[BreakerId.QF1] && !s.faults.batteryFault;
     let dcSource = 'NONE';
     let busV = 0;
 
@@ -236,7 +244,25 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         busV = Math.max(0, s.voltages.dcBus * 0.92);
     }
 
+    if (s.faults.batteryFault) {
+        s.battery.voltage = 0;
+        s.currents.battery = 0;
+    }
+
     s.voltages.dcBus = busV;
+
+    // --- FAULT: DC BUS SHORT CIRCUIT ---
+    // Bolted DC link short collapses bus voltage, trips Q1 & QF1 on instantaneous DC overcurrent
+    if (s.faults.dcBusShortCircuit) {
+        s.voltages.dcBus = 0;
+        s.currents.battery = 0;
+        s.breakers[BreakerId.Q1] = false;
+        s.breakers[BreakerId.QF1] = false;
+        s.components.rectifier.status = ComponentStatus.FAULT;
+        s.components.rectifier.voltageOut = 0;
+        s.components.inverter.status = ComponentStatus.FAULT;
+        s.components.inverter.voltageOut = 0;
+    }
 
     // --- FAULT: DC LINK CAPACITOR FAILURE (IEC 62040-3 §6.4) ---
     // Simulates capacitor ESR increase/failure causing 100Hz ripple (2× line frequency)
@@ -411,7 +437,15 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     // Load Bus Logic
-    if (!q4Closed && !q3Closed) {
+    if (s.faults.outputShortCircuit) {
+        // Bolted output short circuit: trips Q4 and load feeders on instantaneous magnetic overcurrent
+        s.breakers[BreakerId.Q4] = false;
+        s.breakers[BreakerId.Load1] = false;
+        s.breakers[BreakerId.Load2] = false;
+        s.voltages.loadBus = 0;
+        s.components.inverter.status = ComponentStatus.FAULT;
+        s.components.inverter.voltageOut = 0;
+    } else if (!q4Closed && !q3Closed) {
         s.voltages.loadBus = 0;
     } else {
         s.voltages.loadBus = outputV;
@@ -530,6 +564,10 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     if (s.battery.temp > 45) s.alarms.push('BATTERY OVERTEMP');
 
     // --- FAULT ALARMS (IEC 62040-3 / IEEE 142) ---
+    if (s.faults.bypassFailure) s.alarms.push('BYPASS SUPPLY FAILURE');
+    if (s.faults.batteryFault) s.alarms.push('BATTERY STRING FAULT');
+    if (s.faults.dcBusShortCircuit) s.alarms.push('CRITICAL: DC BUS SHORT CIRCUIT - Q1/QF1 TRIPPED');
+    if (s.faults.outputShortCircuit) s.alarms.push('CRITICAL: OUTPUT SHORT CIRCUIT - Q4 TRIPPED');
     if (s.faults.dcLinkCapacitorFailure) {
         s.alarms.push('DC LINK CAPACITOR ALARM');
         // Check if ripple is causing undervoltage trips

@@ -110,6 +110,11 @@ export interface SimulationState {
     dcLinkCapacitorFailure: boolean;  // IEC 62040-3: DC bus ripple/instability
     groundFault: boolean;             // IEEE 142: Ground fault detection
     syncDrift: boolean;               // IEC 62040-3: Frequency out of VFI tolerance
+    mainsFailure?: boolean;           // Utility-A input failure (0V)
+    bypassFailure?: boolean;          // Utility-B / Bypass input failure (0V)
+    dcBusShortCircuit?: boolean;      // Bolted DC link short circuit
+    outputShortCircuit?: boolean;     // Critical output bus short circuit
+    batteryFault?: boolean;           // Battery string open-circuit / cell fault
   };
   // Plant & Load Lab Controls
   controls?: {
