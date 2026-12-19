@@ -398,7 +398,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         // Failover Conditions
         if (!inverterReady && bypassAvailable) {
             s.components.staticSwitch.mode = 'BYPASS';
-            s.alarms.push('AUTO-TRANSFER: INV FAIL');
+            s.alarms.push(syncError > 10 ? 'ASYNC BREAK-BEFORE-MAKE TRANSFER (>10°)' : 'AUTO-TRANSFER: INV FAIL');
         } else if (ecoActive && bypassAvailable && q2Closed && syncError < 5 && !s.faults.syncDrift) {
             // ECO Mode: run on high-efficiency bypass while inverter stays hot-standby
             s.components.staticSwitch.mode = 'BYPASS';
@@ -438,8 +438,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // Load Bus Logic
     if (s.faults.outputShortCircuit) {
-        // Bolted output short circuit: trips Q4 and load feeders on instantaneous magnetic overcurrent
+        // Bolted output short circuit: trips Q4, Q3, and load feeders on instantaneous magnetic overcurrent
         s.breakers[BreakerId.Q4] = false;
+        s.breakers[BreakerId.Q3] = false;
         s.breakers[BreakerId.Load1] = false;
         s.breakers[BreakerId.Load2] = false;
         s.voltages.loadBus = 0;
@@ -538,6 +539,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     s.components.inverter.loadPct = (invLoad / 120) * 100;
     s.components.rectifier.loadPct = (rectLoad / 300) * 100; // 300A rating for 220V DC system
+    s.currents.input = (rectifierOperating && s.voltages.utilityInput > 400)
+        ? (rectLoad * s.voltages.dcBus) / (1.732 * s.voltages.utilityInput * (s.components.rectifier.pf || 0.95))
+        : 0;
 
     // Thermal Models (22C normal server room, 42C on HVAC Failure)
     const roomAmbient = s.controls?.hvacFailure ? 42 : AMBIENT_TEMP;

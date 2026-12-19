@@ -677,18 +677,18 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                         <StaticSwitchInternal
                             mode={modules.module1.staticSwitch.mode}
                             inFlowing={modules.module1.staticSwitch.mode === 'INVERTER' && modules.module1.inverter.status === ComponentStatus.NORMAL && !modules.module1.staticSwitch.isIsolated}
-                            byFlowing={modules.module1.staticSwitch.mode === 'BYPASS' && voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1] && !modules.module1.staticSwitch.isIsolated}
+                            byFlowing={modules.module1.staticSwitch.mode === 'BYPASS' && voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1] && !modules.module1.staticSwitch.isIsolated}
                             isIsolated={modules.module1.staticSwitch.isIsolated}
-                            bypassLive={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1]}
+                            bypassLive={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1]}
                             invLive={modules.module1.inverter.status === ComponentStatus.NORMAL}
                         />
                     </ComponentBox>
 
                     {/* STS output to Q4 - FIX: Enter at terminal x-24 (576) from y=112 directly match STS output */}
-                    <PowerLine d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} thick />
-                    <FlowIndicator d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} />
+                    <PowerLine d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} thick />
+                    <FlowIndicator d="M550,112 L576,112" energized={(modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1])) && !modules.module1.staticSwitch.isIsolated} />
 
-                    <Breaker id={ParallelBreakerId.Q4_1} x={600} y={112} label="Q4-1" isOpen={!breakers[ParallelBreakerId.Q4_1]} isEnergized={modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_1])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_1} isHighlighted={highlightTarget === 'Q4_1'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_1)} />
+                    <Breaker id={ParallelBreakerId.Q4_1} x={600} y={112} label="Q4-1" isOpen={!breakers[ParallelBreakerId.Q4_1]} isEnergized={modules.module1.staticSwitch.mode === 'INVERTER' ? modules.module1.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_1} isHighlighted={highlightTarget === 'Q4_1'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_1)} />
                     <circle cx="578" cy="96" r="4" fill={modules.module1.staticSwitch.syncError < 5 && modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#ef4444'} />
                     <text x="578" y="88" textAnchor="middle" className="fill-slate-400 text-[7px] font-mono font-bold">25</text>
                     <AmpRating x={600} y={138} rating="400A" />
@@ -699,13 +699,13 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* MAINTENANCE BYPASS - Flow ONLY when Q3-1 is CLOSED */}
                     <text x="435" y="27" textAnchor="middle" className="fill-orange-400 text-[10px] font-bold">MAINT BYPASS</text>
-                    <PowerLine d="M135,52 L135,35 L306,35" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning />
-                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} voltageLevel="BYP" warning />
-                    <FlowIndicator d="M135,52 L135,35 L306,35" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} />
-                    <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.utilityInput > 50} />
+                    <PowerLine d="M135,52 L135,35 L306,35" energized={voltages.bypassInput > 50} voltageLevel="BYP" warning />
+                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.bypassInput > 50} voltageLevel="BYP" warning />
+                    <FlowIndicator d="M135,52 L135,35 L306,35" energized={breakers[ParallelBreakerId.Q3_1] && voltages.bypassInput > 50} />
+                    <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_1] && voltages.bypassInput > 50} />
 
                     <Node x={135} y={52} />
-                    <Breaker id={ParallelBreakerId.Q3_1} x={330} y={35} label="Q3-1" isOpen={!breakers[ParallelBreakerId.Q3_1]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_1} isHighlighted={highlightTarget === 'Q3_1'} locked={modules.module1.staticSwitch.mode !== 'BYPASS'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_1)} />
+                    <Breaker id={ParallelBreakerId.Q3_1} x={330} y={35} label="Q3-1" isOpen={!breakers[ParallelBreakerId.Q3_1]} isEnergized={voltages.bypassInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_1} isHighlighted={highlightTarget === 'Q3_1'} locked={modules.module1.staticSwitch.mode !== 'BYPASS'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_1)} />
                     <AmpRating x={374} y={27} rating="400A" />
                 </g>
 
@@ -829,18 +829,18 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                         <StaticSwitchInternal
                             mode={modules.module2.staticSwitch.mode}
                             inFlowing={modules.module2.staticSwitch.mode === 'INVERTER' && modules.module2.inverter.status === ComponentStatus.NORMAL && !modules.module2.staticSwitch.isIsolated}
-                            byFlowing={modules.module2.staticSwitch.mode === 'BYPASS' && voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2] && !modules.module2.staticSwitch.isIsolated}
+                            byFlowing={modules.module2.staticSwitch.mode === 'BYPASS' && voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2] && !modules.module2.staticSwitch.isIsolated}
                             isIsolated={modules.module2.staticSwitch.isIsolated}
-                            bypassLive={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2]}
+                            bypassLive={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2]}
                             invLive={modules.module2.inverter.status === ComponentStatus.NORMAL}
                         />
                     </ComponentBox>
 
                     {/* STS output to Q4 - FIXED BREAK */}
-                    <PowerLine d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} thick />
-                    <FlowIndicator d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} />
+                    <PowerLine d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} thick />
+                    <FlowIndicator d="M550,112 L576,112" energized={(modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2])) && !modules.module2.staticSwitch.isIsolated} />
 
-                    <Breaker id={ParallelBreakerId.Q4_2} x={600} y={112} label="Q4-2" isOpen={!breakers[ParallelBreakerId.Q4_2]} isEnergized={modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q2_2])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_2} isHighlighted={highlightTarget === 'Q4_2'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_2)} />
+                    <Breaker id={ParallelBreakerId.Q4_2} x={600} y={112} label="Q4-2" isOpen={!breakers[ParallelBreakerId.Q4_2]} isEnergized={modules.module2.staticSwitch.mode === 'INVERTER' ? modules.module2.inverter.status === ComponentStatus.NORMAL : (voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2])} isBlocked={blockedBreakerId === ParallelBreakerId.Q4_2} isHighlighted={highlightTarget === 'Q4_2'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q4_2)} />
                     <circle cx="578" cy="96" r="4" fill={modules.module2.staticSwitch.syncError < 5 && modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#ef4444'} />
                     <text x="578" y="88" textAnchor="middle" className="fill-slate-400 text-[7px] font-mono font-bold">25</text>
                     <AmpRating x={600} y={138} rating="400A" />
@@ -851,13 +851,13 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* MAINTENANCE BYPASS - Flow ONLY when Q3-2 is CLOSED */}
                     <text x="435" y="27" textAnchor="middle" className="fill-orange-400 text-[10px] font-bold">MAINT BYPASS</text>
-                    <PowerLine d="M135,52 L135,35 L306,35" energized={voltages.utilityInput > 50} voltageLevel="BYP" warning />
-                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} voltageLevel="BYP" warning />
-                    <FlowIndicator d="M135,52 L135,35 L306,35" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} />
-                    <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.utilityInput > 50} />
+                    <PowerLine d="M135,52 L135,35 L306,35" energized={voltages.bypassInput > 50} voltageLevel="BYP" warning />
+                    <PowerLine d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.bypassInput > 50} voltageLevel="BYP" warning />
+                    <FlowIndicator d="M135,52 L135,35 L306,35" energized={breakers[ParallelBreakerId.Q3_2] && voltages.bypassInput > 50} />
+                    <FlowIndicator d="M354,35 L660,35 L660,112" energized={breakers[ParallelBreakerId.Q3_2] && voltages.bypassInput > 50} />
 
                     <Node x={135} y={52} />
-                    <Breaker id={ParallelBreakerId.Q3_2} x={330} y={35} label="Q3-2" isOpen={!breakers[ParallelBreakerId.Q3_2]} isEnergized={voltages.utilityInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_2} isHighlighted={highlightTarget === 'Q3_2'} locked={modules.module2.staticSwitch.mode !== 'BYPASS'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_2)} />
+                    <Breaker id={ParallelBreakerId.Q3_2} x={330} y={35} label="Q3-2" isOpen={!breakers[ParallelBreakerId.Q3_2]} isEnergized={voltages.bypassInput > 50} isBlocked={blockedBreakerId === ParallelBreakerId.Q3_2} isHighlighted={highlightTarget === 'Q3_2'} locked={modules.module2.staticSwitch.mode !== 'BYPASS'} ansiColors={ansiColors} onHover={handleHover} onLeave={handleLeave} onClick={() => onBreakerToggle(ParallelBreakerId.Q3_2)} />
                     <AmpRating x={374} y={27} rating="400A" />
                 </g>
 

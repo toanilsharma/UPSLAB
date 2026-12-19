@@ -77,6 +77,8 @@ export const Dashboard = ({ state, vertical = false, faultSlot }: { state: any; 
                 <DigitalMeter label="Output" value={state.voltages.loadBus} unit="V" min={0} max={150} alertLow={99} alertHigh={121} compact />
                 <DigitalMeter label="Battery" value={state.battery.chargeLevel} unit="%" min={0} max={100} alertLow={20} alertHigh={110} compact />
 
+                {faultSlot && <div className="my-auto py-1">{faultSlot}</div>}
+
                 <div className="flex flex-col bg-slate-950/80 border border-slate-700/80 rounded px-1.5 py-1">
                     <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase">
                         <span>THD</span>
@@ -108,8 +110,6 @@ export const Dashboard = ({ state, vertical = false, faultSlot }: { state: any; 
                         {sysStatus}
                     </div>
                 </div>
-
-                {faultSlot && <div className="mt-auto">{faultSlot}</div>}
             </div>
         );
     }

@@ -100,6 +100,8 @@ export const ParallelDashboard = ({ state, vertical = false, faultSlot }: { stat
                 <DigitalMeter label="Bus" value={state.voltages.loadBus} unit="V" min={0} max={150} alertLow={99} alertHigh={121} small compact />
                 <DigitalMeter label="Load" value={state.currents.totalOutput} unit="A" min={0} max={800} alertLow={-1} alertHigh={700} small compact />
 
+                {faultSlot && <div className="my-auto py-1">{faultSlot}</div>}
+
                 {/* Compact M1 / M2 Share */}
                 <div className="flex flex-col bg-slate-950/80 border border-slate-700/80 rounded px-1.5 py-1">
                     <div className="flex justify-between text-[8px] font-mono text-slate-200 mb-0.5">
@@ -138,8 +140,6 @@ export const ParallelDashboard = ({ state, vertical = false, faultSlot }: { stat
                         {sysStatus}
                     </div>
                 </div>
-
-                {faultSlot && <div className="mt-auto">{faultSlot}</div>}
             </div>
         );
     }

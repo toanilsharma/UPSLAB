@@ -420,9 +420,9 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
 
                 {/* TOP SLIM SCADA HEADER - HIDDEN ON MOBILE (Replaced by HUD) */}
                 {!isMobile && (
-                    <div className="flex-none flex flex-col bg-slate-900 border-b border-cyan-500/30 shadow-lg z-10">
+                    <div className="flex-none flex flex-col bg-gradient-to-r from-slate-800 via-[#15233b] to-slate-800 border-b-2 border-cyan-400/50 shadow-[0_4px_16px_rgba(0,0,0,0.45)] z-10">
                         {/* Identity, Mode Pill, Inline Alarm Pill, & Lucide Command Bar */}
-                        <div className="h-11 px-3 flex items-center justify-between gap-2 bg-slate-950/80">
+                        <div className="h-11 px-3 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2.5 shrink-0">
                                 <div className="flex items-center gap-1.5 cursor-pointer group" onClick={onReturnToMenu} title="Return to Mode Selector">
                                     <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">

@@ -80,7 +80,7 @@ export const FaultDropdown: React.FC<FaultDropdownProps> = ({ options, onClearAl
             )}
 
             {open && (
-                <div className="fixed left-36 top-12 z-50 w-72 max-h-[calc(100vh-4rem)] overflow-y-auto bg-slate-900/98 border border-red-500/60 rounded-lg shadow-2xl p-3 backdrop-blur-md">
+                <div className="fixed left-36 top-1/2 -translate-y-1/2 z-50 w-72 max-h-[calc(100vh-4rem)] overflow-y-auto bg-slate-900/98 border border-red-500/60 rounded-lg shadow-2xl p-3 backdrop-blur-md">
                     <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
                         <div className="flex items-center gap-1.5">
                             <ShieldAlert size={14} className="text-red-400" />

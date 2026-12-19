@@ -392,6 +392,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         s.breakers[ParallelBreakerId.QF1_2] = false;
         s.modules.module1.dcBusVoltage = 0;
         s.modules.module2.dcBusVoltage = 0;
+        s.modules.module1.battery.current = 0;
+        s.modules.module2.battery.current = 0;
         s.modules.module1.rectifier.status = ComponentStatus.FAULT;
         s.modules.module1.rectifier.voltageOut = 0;
         s.modules.module1.inverter.status = ComponentStatus.FAULT;
@@ -448,6 +450,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     if (s.faults.outputShortCircuit) {
         s.breakers[ParallelBreakerId.Q4_1] = false;
         s.breakers[ParallelBreakerId.Q4_2] = false;
+        s.breakers[ParallelBreakerId.Q3_1] = false;
+        s.breakers[ParallelBreakerId.Q3_2] = false;
         s.breakers[ParallelBreakerId.Load1] = false;
         s.breakers[ParallelBreakerId.Load2] = false;
         s.voltages.loadBus = 0;
