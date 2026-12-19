@@ -264,6 +264,14 @@ export class UPSController {
         const b = state.breakers;
         const s = state.components;
 
+        // Short-Circuit Protection Lockout (ANSI 50 / 76)
+        if (!isOpenOperation && state.faults.dcBusShortCircuit && (breaker === BreakerId.Q1 || breaker === BreakerId.QF1)) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50/76): Cannot close breaker onto active DC Bus Short Circuit.' };
+        }
+        if (!isOpenOperation && state.faults.outputShortCircuit && (breaker === BreakerId.Q4 || breaker === BreakerId.Q3 || breaker === BreakerId.Load1 || breaker === BreakerId.Load2)) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close breaker onto active Output Short Circuit.' };
+        }
+
         // =====================================================================
         // QF1 (Battery Breaker) cannot be closed unless Rectifier is NORMAL and DC is built up (>=200V)
         // =====================================================================
@@ -317,7 +325,9 @@ export class UPSController {
 
         switch (cmd) {
             case UPSCommand.RECT_ON:
-                if (next.voltages.utilityInput > 0 && next.breakers.Q1) {
+                if (next.faults.dcBusShortCircuit) {
+                    logMsg = 'LOCKOUT: Cannot Start Rectifier (DC Short Circuit Active)';
+                } else if (next.voltages.utilityInput > 0 && next.breakers.Q1) {
                     next.components.rectifier.status = ComponentStatus.STARTING;
                     logMsg = 'COMMAND: Rectifier Start Initiated';
                 } else {
@@ -335,7 +345,9 @@ export class UPSController {
                 break;
 
             case UPSCommand.INV_ON:
-                if (next.voltages.dcBus > 155) {
+                if (next.faults.dcBusShortCircuit) {
+                    logMsg = 'LOCKOUT: Cannot Start Inverter (DC Short Circuit Active)';
+                } else if (next.voltages.dcBus > 155) {
                     next.components.inverter.status = ComponentStatus.STARTING;
                     logMsg = 'COMMAND: Inverter Start Initiated';
                 } else {

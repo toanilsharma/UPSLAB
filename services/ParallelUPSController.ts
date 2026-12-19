@@ -52,6 +52,14 @@ export class ParallelUPSController {
         state: ParallelSimulationState
     ): { allowed: boolean; reason?: string } {
 
+        // Short-Circuit Protection Lockout (ANSI 50 / 76)
+        if (isClosing && state.faults.dcBusShortCircuit && (breakerId === ParallelBreakerId.Q1_1 || breakerId === ParallelBreakerId.Q1_2 || breakerId === ParallelBreakerId.QF1_1 || breakerId === ParallelBreakerId.QF1_2)) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50/76): Cannot close breaker onto active DC Bus Short Circuit.' };
+        }
+        if (isClosing && state.faults.outputShortCircuit && (breakerId === ParallelBreakerId.Q4_1 || breakerId === ParallelBreakerId.Q4_2 || breakerId === ParallelBreakerId.Q3_1 || breakerId === ParallelBreakerId.Q3_2 || breakerId === ParallelBreakerId.Load1 || breakerId === ParallelBreakerId.Load2)) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close breaker onto active Output Short Circuit.' };
+        }
+
         // INTERLOCK 1: Stricter Mechanical Interlock (Phase 2)
         // Block Q3_x closing unless STSx is PHYSICALLY in BYPASS position
         if (isClosing && (breakerId === ParallelBreakerId.Q3_1 || breakerId === ParallelBreakerId.Q3_2)) {
@@ -101,9 +109,11 @@ export class ParallelUPSController {
     static processTick(prevState: ParallelSimulationState): ParallelSimulationState {
         const state = JSON.parse(JSON.stringify(prevState)) as ParallelSimulationState;
 
-        // Apply fault injections
+        // Apply fault injections (Dual-feed: Mains Fail affects Utility-A; Bypass Fail affects Utility-B)
         if (state.faults.mainsFailure) {
             state.voltages.utilityInput = 0;
+        }
+        if (state.faults.bypassFailure) {
             state.voltages.bypassInput = 0;
         }
         if (state.faults.module1RectFault && state.modules.module1.rectifier.status !== ComponentStatus.OFF) {
@@ -229,6 +239,11 @@ export class ParallelUPSController {
                     state.modules.module2.staticSwitch.forceBypass = true;
                     state.systemMode = ParallelSystemMode.STATIC_BYPASS;
                     if (!state.alarms.includes('OVERLOAD TRIP -> TRANSFER TO BYPASS')) state.alarms.push('OVERLOAD TRIP -> TRANSFER TO BYPASS');
+                } else {
+                    state.modules.module1.inverter.status = ComponentStatus.FAULT;
+                    state.modules.module2.inverter.status = ComponentStatus.FAULT;
+                    state.systemMode = ParallelSystemMode.FAULT_LOCKOUT;
+                    if (!state.alarms.includes('OVERLOAD TRIP - NO BYPASS AVAILABLE')) state.alarms.push('OVERLOAD TRIP - NO BYPASS AVAILABLE');
                 }
             } else {
                 state.alarms.push(`OVERLOAD (${maxActiveLoadPct.toFixed(0)}% · TRIP IN ${state.overloadTimer.toFixed(0)}s)`);
