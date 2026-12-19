@@ -6,13 +6,13 @@ import { Activity, Zap, BarChart3, Shield, Thermometer } from 'lucide-react';
 
 // Enhanced Metric Card for Phase 1
 const MetricCard = ({ label, value, icon, subValue, color = "text-cyan-400" }: any) => (
-    <div className="flex flex-col bg-slate-950/50 border border-slate-800 rounded px-2 py-0.5 min-w-[85px]">
+    <div className="flex flex-col bg-slate-950/50 border border-slate-800 rounded px-1.5 py-0.5 min-w-[74px]">
         <div className="flex items-center gap-1 mb-0.5">
             <span className="text-slate-500">{icon}</span>
-            <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">{label}</span>
+            <span className="text-[8px] text-slate-500 font-bold uppercase tracking-wider truncate">{label}</span>
         </div>
-        <div className={`text-xs font-mono font-black ${color}`}>{value}</div>
-        <div className="text-[9px] text-slate-500 font-medium">{subValue}</div>
+        <div className={`text-[11px] font-mono font-black ${color} whitespace-nowrap`}>{value}</div>
+        <div className="text-[8px] text-slate-500 font-medium whitespace-nowrap">{subValue}</div>
     </div>
 );
 
@@ -94,7 +94,7 @@ export const ParallelDashboard = ({ state }: { state: ParallelSimulationState })
     }
 
     return (
-        <div className="dashboard flex items-center gap-3 px-4 py-2 bg-slate-900 border-l border-r border-slate-700 h-full shadow-inner">
+        <div className="dashboard flex items-center gap-2 px-2 py-1 bg-slate-900 border-l border-r border-slate-700 h-full shadow-inner">
              {/* Key Metrics */}
             <DigitalMeter
                 label="Mains"
@@ -102,13 +102,15 @@ export const ParallelDashboard = ({ state }: { state: ParallelSimulationState })
                 unit="V"
                 min={0} max={500}
                 alertLow={400} alertHigh={440}
+                small
             />
              <DigitalMeter
                 label="Total Load"
                 value={state.currents.totalOutput}
                 unit="A"
-                min={0} max={400}
-                alertLow={-1} alertHigh={350}
+                min={0} max={800}
+                alertLow={-1} alertHigh={700}
+                small
             />
              <DigitalMeter
                 label="Bus"
@@ -116,22 +118,22 @@ export const ParallelDashboard = ({ state }: { state: ParallelSimulationState })
                 unit="V"
                 min={0} max={150}
                 alertLow={99} alertHigh={121}
+                small
             />
 
             <div className="h-10 w-px bg-slate-700 mx-1"></div>
 
              {/* Module Status & Share */}
-             <div className="flex gap-2">
-                 <ModuleStatus id="MOD 1" rectifier={state.modules.module1.rectifier.status} inverter={state.modules.module1.inverter.status} />
+             <div className="flex gap-1.5 items-center">
+                 <ModuleStatus id="M1" rectifier={state.modules.module1.rectifier.status} inverter={state.modules.module1.inverter.status} />
                  
                  {/* Share Bar */}
-                <div className="flex flex-col justify-center w-24">
-                    <div className="flex justify-between text-[9px] font-mono text-slate-400 mb-1">
+                <div className="flex flex-col justify-center w-16">
+                    <div className="flex justify-between text-[8px] font-mono text-slate-400 mb-0.5">
                         <span>{share1.toFixed(0)}%</span>
-                        <span>LOAD SHARE</span>
                         <span>{(100-share1).toFixed(0)}%</span>
                     </div>
-                    <div className="h-2 bg-slate-800 rounded-full overflow-hidden relative border border-white/5">
+                    <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden relative border border-white/5">
                         <div className="absolute left-1/2 top-0 h-full w-px bg-white/20 -translate-x-1/2 z-10"></div>
                         <motion.div 
                             className={`h-full ${Math.abs(share1 - 50) > 10 ? 'bg-amber-500' : 'bg-blue-500'}`}
@@ -140,23 +142,22 @@ export const ParallelDashboard = ({ state }: { state: ParallelSimulationState })
                     </div>
                 </div>
 
-                <ModuleStatus id="MOD 2" rectifier={state.modules.module2.rectifier.status} inverter={state.modules.module2.inverter.status} />
+                <ModuleStatus id="M2" rectifier={state.modules.module2.rectifier.status} inverter={state.modules.module2.inverter.status} />
              </div>
 
              {/* System Primary Metrics */}
-            <MetricCard label="System Load" value={`${state.loadKW.toFixed(1)} kW`} icon={<Activity size={16} />} subValue={`${((state.loadKW / state.totalCapacityKW) * 100).toFixed(1)}% Capacity`} />
-            <MetricCard label="Apparent Power" value={`${(state.kva || 0).toFixed(1)} kVA`} icon={<Zap size={16} />} subValue={`PF: ${(state.pf || 0.95).toFixed(2)}`} color="text-cyan-400" />
-            <MetricCard label="System THD" value={`${(state.thd || 0).toFixed(1)}%`} icon={<BarChart3 size={16} />} subValue={state.thd < 3 ? "Excellent Quality" : "Heavy Harmonics"} color={state.thd < 5 ? "text-green-400" : "text-orange-400"} />
-            <MetricCard label="Reactive Power" value={`${(state.currents.kvar || 0).toFixed(1)} kVAr`} icon={<Activity size={16} />} subValue="Phase Displaced" color="text-purple-400" />
+            <MetricCard label="Load" value={`${state.loadKW.toFixed(1)} kW`} icon={<Activity size={11} />} subValue={`${((state.loadKW / Math.max(1, state.totalCapacityKW)) * 100).toFixed(0)}% Cap`} />
+            <MetricCard label="Apparent" value={`${(state.kva || 0).toFixed(0)} kVA`} icon={<Zap size={11} />} subValue={`PF ${(state.pf || 0.95).toFixed(2)}`} color="text-cyan-400" />
+            <MetricCard label="THD" value={`${(state.thd || 0).toFixed(1)}%`} icon={<BarChart3 size={11} />} subValue={state.thd < 3 ? "Clean" : "Harm."} color={state.thd < 5 ? "text-green-400" : "text-orange-400"} />
 
-             <div className="h-10 w-px bg-slate-700 mx-1"></div>
+             <div className="h-8 w-px bg-slate-700 mx-0.5"></div>
 
              {/* System Status Text */}
-             <div className="flex flex-col justify-center min-w-[140px]">
-                <div className="text-[11px] text-slate-500 font-bold uppercase tracking-wider mb-0.5">System Logic</div>
-                <div className={`text-xs font-black tracking-tighter uppercase ${sysColor} truncate`}>{sysStatus}</div>
-                <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    REDUNDANCY: <span className={state.redundancyOK ? "text-green-400" : "text-red-400"}>{state.redundancyOK ? 'N+1 OK' : 'LOST'}</span>
+             <div className="flex flex-col justify-center min-w-[92px]">
+                <div className="text-[8px] text-slate-500 font-bold uppercase tracking-wider mb-0.5">Logic</div>
+                <div className={`text-[10px] font-black tracking-tighter uppercase ${sysColor} truncate`}>{sysStatus}</div>
+                <div className="text-[9px] text-slate-400 font-mono">
+                    <span className={state.redundancyOK ? "text-green-400" : "text-red-400"}>{state.redundancyOK ? 'N+1 OK' : 'NO N+1'}</span>
                 </div>
             </div>
 

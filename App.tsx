@@ -54,6 +54,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [activeTab, setActiveTab] = useState<'METRICS' | 'LOGS' | 'SYNC'>('SYNC');
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
+    const [sopCollapsed, setSopCollapsed] = useState(false);
     const logContainerRef = useRef<HTMLDivElement>(null);
 
     const addLog = (message: string, type: LogEntry['type'] = 'INFO') => {
@@ -552,6 +553,16 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                 ECO High-Efficiency Mode {state.controls?.ecoMode && '✓'}
                                 <div className="text-[9px] text-slate-400 mt-0.5">IEC 62040-3 VFD/ECO (&lt;2ms transfer)</div>
                             </button>
+                            <button
+                                onClick={() => setState(prev => ({
+                                    ...prev,
+                                    controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), hvacFailure: !prev.controls?.hvacFailure }
+                                }))}
+                                className={`w-full text-left text-xs p-2 rounded border ${state.controls?.hvacFailure ? 'bg-red-900/60 border-red-500 text-red-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                            >
+                                ❄️ HVAC Room Fail (42°C) {state.controls?.hvacFailure && '✓'}
+                                <div className="text-[9px] text-slate-400 mt-0.5">Battery &amp; Power Electronics Overtemp</div>
+                            </button>
                         </div>
 
                         <h3 className="text-emerald-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-slate-700 pt-3">Scenario Presets</h3>
@@ -767,21 +778,38 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                 )}
             </div>
 
-            {/* RIGHT COLUMN: PROCEDURES - HIDDEN ON MOBILE (Replaced by Tab) */}
+            {/* RIGHT COLUMN: PROCEDURES (Collapsible for Full-Width SLD) */}
             {!isMobile && (
-                <div className="w-80 flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden">
-                    <ProcedurePanel
-                        procedure={activeProcedure}
-                        currentStepIndex={stepIndex}
-                        state={state}
-                        onNextStep={nextStep}
-                        onSelectProcedure={startProcedure}
-                        completed={procedureCompleted}
-                        failedReason={failReason}
-                        mistakeCount={mistakes}
-                        examMode={examMode}
-                        onToggleExamMode={() => setExamMode(m => !m)}
-                    />
+                <div className={`${sopCollapsed ? 'w-10' : 'w-80'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
+                    <button
+                        onClick={() => setSopCollapsed(c => !c)}
+                        className="w-full py-1.5 px-2 bg-slate-800/80 hover:bg-slate-800 border-b border-slate-700 text-[10px] font-mono font-bold text-cyan-400 flex items-center justify-center gap-1"
+                        title={sopCollapsed ? 'Expand SOP Panel' : 'Collapse SOP Panel for Full-Width SLD'}
+                    >
+                        {sopCollapsed ? '«' : '» HIDE SOPs'}
+                    </button>
+                    {sopCollapsed ? (
+                        <div className="flex-1 flex items-center justify-center cursor-pointer" onClick={() => setSopCollapsed(false)}>
+                            <span className="text-[10px] font-mono font-bold tracking-widest text-slate-400 uppercase" style={{ writingMode: 'vertical-rl' }}>
+                                Standard Operating Procedures
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="flex-1 min-h-0 overflow-hidden">
+                            <ProcedurePanel
+                                procedure={activeProcedure}
+                                currentStepIndex={stepIndex}
+                                state={state}
+                                onNextStep={nextStep}
+                                onSelectProcedure={startProcedure}
+                                completed={procedureCompleted}
+                                failedReason={failReason}
+                                mistakeCount={mistakes}
+                                examMode={examMode}
+                                onToggleExamMode={() => setExamMode(m => !m)}
+                            />
+                        </div>
+                    )}
                 </div>
             )}
             {/* FLOATING DEVELOPER CREDIT AT BOTTOM RIGHT */}

@@ -41,6 +41,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
     const [procedureStartTime, setProcedureStartTime] = useState<number>(0);
     const [activeTab, setActiveTab] = useState<'LOGS' | 'SYNC'>('SYNC');
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
+    const [sopCollapsed, setSopCollapsed] = useState(false);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
     const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
     const [examMode, setExamMode] = useState(false);
@@ -810,21 +811,38 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                 )}
             </div>
             
-            {/* RIGHT COLUMN: PROCEDURES - HIDDEN ON MOBILE (Replaced by Tab) */}
+            {/* RIGHT COLUMN: PROCEDURES (Collapsible for Full-Width SLD) */}
             {!isMobile && (
-                <div className="w-80 flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden">
-                    <ParallelProcedurePanel
-                        procedure={activeProcedure}
-                        currentStepIndex={stepIndex}
-                        state={state}
-                        onNextStep={nextStep}
-                        onSelectProcedure={startProcedure}
-                        completed={procedureCompleted}
-                        failedReason={failReason}
-                        mistakeCount={mistakes}
-                        examMode={examMode}
-                        onToggleExamMode={() => setExamMode(m => !m)}
-                    />
+                <div className={`${sopCollapsed ? 'w-10' : 'w-80'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
+                    <button
+                        onClick={() => setSopCollapsed(c => !c)}
+                        className="w-full py-1.5 px-2 bg-slate-800/80 hover:bg-slate-800 border-b border-slate-700 text-[10px] font-mono font-bold text-cyan-400 flex items-center justify-center gap-1"
+                        title={sopCollapsed ? 'Expand SOP Panel' : 'Collapse SOP Panel for Full-Width SLD'}
+                    >
+                        {sopCollapsed ? '«' : '» HIDE SOPs'}
+                    </button>
+                    {sopCollapsed ? (
+                        <div className="flex-1 flex items-center justify-center cursor-pointer" onClick={() => setSopCollapsed(false)}>
+                            <span className="text-[10px] font-mono font-bold tracking-widest text-slate-400 uppercase" style={{ writingMode: 'vertical-rl' }}>
+                                Parallel SOPs
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="flex-1 min-h-0 overflow-hidden">
+                            <ParallelProcedurePanel
+                                procedure={activeProcedure}
+                                currentStepIndex={stepIndex}
+                                state={state}
+                                onNextStep={nextStep}
+                                onSelectProcedure={startProcedure}
+                                completed={procedureCompleted}
+                                failedReason={failReason}
+                                mistakeCount={mistakes}
+                                examMode={examMode}
+                                onToggleExamMode={() => setExamMode(m => !m)}
+                            />
+                        </div>
+                    )}
                 </div>
             )}
             {/* FLOATING DEVELOPER CREDIT AT BOTTOM RIGHT */}

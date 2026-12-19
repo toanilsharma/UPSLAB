@@ -117,6 +117,7 @@ export interface SimulationState {
     nonLinearLoad: boolean; // Linear vs Non-linear IT load
     gensetMode: boolean;    // Utility Grid vs Diesel Genset
     ecoMode: boolean;       // VFI vs ECO high-efficiency mode
+    hvacFailure?: boolean;  // Server room HVAC failure (42C ambient)
   };
   // timestamp for physics delta calculations
   lastTick: number;

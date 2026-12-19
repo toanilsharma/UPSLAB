@@ -86,6 +86,7 @@ export const INITIAL_STATE: SimulationState = {
     nonLinearLoad: true,
     gensetMode: false,
     ecoMode: false,
+    hvacFailure: false,
   },
   lastTick: 0,
   upsMode: UPSMode.ONLINE,

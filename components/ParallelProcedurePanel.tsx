@@ -138,9 +138,34 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
                             </span>
                         </div>
                         
-                        <button onClick={() => onSelectProcedure('')} className="block w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2 rounded shadow-lg shadow-green-500/20 transition-all">
-                            RETURN TO MENU
-                        </button>
+                        <div className="flex gap-2">
+                            <button
+                                onClick={() => {
+                                    const report = {
+                                        simulator: 'SafeOps UPS Parallel N+1',
+                                        procedureId: procedure.id,
+                                        procedureName: procedure.name,
+                                        mode: examMode ? 'EXAM CERTIFICATION' : 'GUIDED TRAINING',
+                                        grade: mistakeCount === 0 ? 'GRADE A (PERFECT)' : mistakeCount <= 2 ? 'GRADE B' : 'NEEDS REVIEW',
+                                        errors: mistakeCount,
+                                        completedAt: new Date().toISOString(),
+                                    };
+                                    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a');
+                                    a.href = url;
+                                    a.download = `SafeOps-Parallel-SOP-${procedure.id}.json`;
+                                    a.click();
+                                    URL.revokeObjectURL(url);
+                                }}
+                                className="flex-1 bg-cyan-700 hover:bg-cyan-600 text-white font-bold py-2 rounded text-xs transition-all"
+                            >
+                                ⬇ EXPORT REPORT
+                            </button>
+                            <button onClick={() => onSelectProcedure('')} className="flex-1 bg-green-600 hover:bg-green-500 text-white font-bold py-2 rounded text-xs shadow-lg shadow-green-500/20 transition-all">
+                                RETURN TO MENU
+                            </button>
+                        </div>
                     </div>
                 )}
 

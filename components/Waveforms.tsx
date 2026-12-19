@@ -169,12 +169,32 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             drawGrid(inputCtx, iw, ih);
 
             const utilVoltage = s.voltages.utilityInput;
-            // Scale amplitude to fit canvas height (approx 80% of half-height)
-            const utilAmp = utilVoltage > 50 ? (ih / 2) * 0.7 : 0; 
+            // Scale amplitude to leave clear HUD band at top & H1..H7 bars at bottom-left
+            const utilAmp = utilVoltage > 50 ? ih * 0.19 : 0; 
             const inputTHD = utilVoltage > 50 ? (s.controls?.nonLinearLoad ?? true ? 5.8 : 4.2) : 0;
             
-            drawDistortedWave(inputCtx, ih / 2, utilAmp, '#f59e0b', timeRef.current, true);
+            drawDistortedWave(inputCtx, ih * 0.56, utilAmp, '#f59e0b', timeRef.current, true);
             drawMetrics(inputCtx, iw, ih, utilVoltage, s.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
+
+            // IEEE 519 Harmonic Spectrum Mini-Bars (H1, H3, H5, H7) in bottom-left of Channel A
+            if (utilVoltage > 50) {
+                const nonLin = s.controls?.nonLinearLoad ?? true;
+                const bars = [
+                    { label: 'H1', h: 16, col: '#22c55e' },
+                    { label: 'H3', h: nonLin ? 10 : 3, col: nonLin ? '#f59e0b' : '#64748b' },
+                    { label: 'H5', h: nonLin ? 8 : 2, col: nonLin ? '#f59e0b' : '#64748b' },
+                    { label: 'H7', h: nonLin ? 5 : 1, col: nonLin ? '#eab308' : '#64748b' },
+                ];
+                bars.forEach((b, idx) => {
+                    const bx = 8 + idx * 12;
+                    inputCtx.fillStyle = b.col;
+                    inputCtx.fillRect(bx, ih - 10 - b.h, 8, b.h);
+                    inputCtx.fillStyle = '#94a3b8';
+                    inputCtx.font = 'bold 7px monospace';
+                    inputCtx.textAlign = 'center';
+                    inputCtx.fillText(b.label, bx + 4, ih - 2);
+                });
+            }
 
             // OUTPUT OR DC BUS CANVAS
             const ow = outputCanvas.width = outputCanvas.parentElement?.clientWidth || 200;
@@ -212,11 +232,11 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             } else {
                 const outputIsClean = (s.components.staticSwitch.mode !== 'BYPASS') && (s.components.inverter.status === ComponentStatus.NORMAL);
                 const loadVoltage = s.voltages.loadBus;
-                const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
+                const loadAmp = loadVoltage > 50 ? oh * 0.19 : 0;
                 const outputTHD = loadVoltage > 50 ? (outputIsClean ? (s.controls?.nonLinearLoad ? 1.8 : 1.1) : inputTHD) : 0;
                 const outputColor = outputIsClean ? '#22c55e' : '#f59e0b'; // Green or Amber
 
-                drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean, s.faults.dcLinkCapacitorFailure);
+                drawDistortedWave(outputCtx, oh * 0.56, loadAmp, outputColor, timeRef.current, !outputIsClean, s.faults.dcLinkCapacitorFailure);
                 drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
             }
 

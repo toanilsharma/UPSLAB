@@ -305,9 +305,11 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         }
     }
 
-    // Inverter harmonics and PF
+    // Inverter output voltage THD (IEC 62040-3 VFI clean sine <2.5%) & PF
     const isLoadNonLinear = s.controls?.nonLinearLoad ?? s.breakers[BreakerId.Load1];
-    s.components.inverter.thd = calculateTHD(s.components.inverter.loadPct, isLoadNonLinear);
+    s.components.inverter.thd = s.components.inverter.status === ComponentStatus.NORMAL && s.components.inverter.loadPct > 0
+        ? (isLoadNonLinear ? 1.8 : 1.1) + (s.components.inverter.loadPct < 20 ? 0.4 : 0)
+        : 0;
     s.components.inverter.pf = 0.85 + (s.components.inverter.loadPct / 100) * 0.1;
 
     // --- THERMAL FOLD-BACK (DERATING) ---
@@ -503,9 +505,10 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     s.components.inverter.loadPct = (invLoad / 120) * 100;
     s.components.rectifier.loadPct = (rectLoad / 300) * 100; // 300A rating for 220V DC system
 
-    // Thermal Models
+    // Thermal Models (22C normal server room, 42C on HVAC Failure)
+    const roomAmbient = s.controls?.hvacFailure ? 42 : AMBIENT_TEMP;
     const updateTemp = (currentTemp: number, loadPct: number, isRunning: boolean): number => {
-        const targetTemp = isRunning ? (AMBIENT_TEMP + (loadPct * 0.6)) : AMBIENT_TEMP;
+        const targetTemp = isRunning ? (roomAmbient + (loadPct * 0.6)) : roomAmbient;
         const diff = targetTemp - currentTemp;
         return currentTemp + (diff * (diff > 0 ? THERMAL_MASS : COOLING_FACTOR));
     };
@@ -514,7 +517,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     s.components.inverter.temperature = updateTemp(s.components.inverter.temperature, s.components.inverter.loadPct, s.components.inverter.status === ComponentStatus.NORMAL);
 
     const battHeat = Math.abs(s.currents.battery) * 0.1;
-    s.battery.temp = Math.max(AMBIENT_TEMP, s.battery.temp + battHeat - ((s.battery.temp - AMBIENT_TEMP) * 0.05));
+    s.battery.temp = Math.max(roomAmbient, s.battery.temp + battHeat - ((s.battery.temp - roomAmbient) * 0.05));
 
     // --- 7. ALARMS ---
     if (!utilityLive) s.alarms.push('UTILITY FAILURE');

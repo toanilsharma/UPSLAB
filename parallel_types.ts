@@ -138,6 +138,7 @@ export interface ParallelSimulationState {
     };
     alarms: string[];
     lastTick: number;
+    overloadTimer?: number;
 }
 
 export interface ParallelProcedureStep {

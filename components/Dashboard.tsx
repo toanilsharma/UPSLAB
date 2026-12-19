@@ -107,9 +107,9 @@ export const Dashboard = ({ state }: { state: any }) => {
 
             <div className="h-8 w-px bg-slate-700 mx-0.5"></div>
 
-            <div className="flex flex-col justify-center min-w-[125px]">
-                <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mb-0.5">System Status</div>
-                <div className={`text-xs font-black tracking-tighter uppercase ${sysColor}`}>{sysStatus}</div>
+            <div className="flex flex-col justify-center min-w-[105px]">
+                <div className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mb-0.5">Status</div>
+                <div className={`text-[11px] font-black tracking-tighter uppercase ${sysColor} truncate`}>{sysStatus}</div>
                 <div className="text-[11px] text-slate-400 font-mono mt-1">
                     LOAD: <span className="text-white">{((state.currents.output * state.voltages.loadBus * Math.sqrt(3)) / 1000).toFixed(1)} kW</span>
                     {state.currents.battery < -0.5 && (

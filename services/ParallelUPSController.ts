@@ -199,6 +199,44 @@ export class ParallelUPSController {
             return state;
         }
 
+        // --- IEEE 1188 BATTERY LOW-VOLTAGE DISCONNECT (LVD @ 155V / 0% SoC) ---
+        if (state.breakers[ParallelBreakerId.QF1_1] && (state.modules.module1.battery.chargeLevel <= 0 || (state.modules.module1.battery.current < -0.5 && state.modules.module1.battery.voltage <= 155))) {
+            state.breakers[ParallelBreakerId.QF1_1] = false;
+            if (!state.alarms.includes('M1 BATTERY LVD TRIPPED (155V)')) state.alarms.push('M1 BATTERY LVD TRIPPED (155V)');
+        }
+        if (state.breakers[ParallelBreakerId.QF1_2] && (state.modules.module2.battery.chargeLevel <= 0 || (state.modules.module2.battery.current < -0.5 && state.modules.module2.battery.voltage <= 155))) {
+            state.breakers[ParallelBreakerId.QF1_2] = false;
+            if (!state.alarms.includes('M2 BATTERY LVD TRIPPED (155V)')) state.alarms.push('M2 BATTERY LVD TRIPPED (155V)');
+        }
+
+        // --- IEC 62040-3 INVERSE-TIME OVERLOAD CURVE ---
+        const maxActiveLoadPct = Math.max(
+            m1InvON && state.breakers[ParallelBreakerId.Q4_1] && !m1OnBypass ? state.modules.module1.inverter.loadPct : 0,
+            m2InvON && state.breakers[ParallelBreakerId.Q4_2] && !m2OnBypass ? state.modules.module2.inverter.loadPct : 0
+        );
+        if (state.availableModules > 0 && maxActiveLoadPct > 105) {
+            const maxSec = maxActiveLoadPct > 150 ? 0 : maxActiveLoadPct > 125 ? 10 : 30;
+            state.overloadTimer = state.overloadTimer === undefined
+                ? maxSec
+                : Math.max(0, Math.min(state.overloadTimer, maxSec) - 0.2);
+
+            if (state.overloadTimer <= 0) {
+                state.overloadTimer = undefined;
+                if (bypassOK && (state.breakers[ParallelBreakerId.Q2_1] || state.breakers[ParallelBreakerId.Q2_2])) {
+                    state.modules.module1.staticSwitch.mode = 'BYPASS';
+                    state.modules.module2.staticSwitch.mode = 'BYPASS';
+                    state.modules.module1.staticSwitch.forceBypass = true;
+                    state.modules.module2.staticSwitch.forceBypass = true;
+                    state.systemMode = ParallelSystemMode.STATIC_BYPASS;
+                    if (!state.alarms.includes('OVERLOAD TRIP -> TRANSFER TO BYPASS')) state.alarms.push('OVERLOAD TRIP -> TRANSFER TO BYPASS');
+                }
+            } else {
+                state.alarms.push(`OVERLOAD (${maxActiveLoadPct.toFixed(0)}% · TRIP IN ${state.overloadTimer.toFixed(0)}s)`);
+            }
+        } else {
+            state.overloadTimer = undefined;
+        }
+
         // --- STATE MACHINE ---
 
         // MAINTENANCE BYPASS (Section 11)

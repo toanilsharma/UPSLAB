@@ -176,10 +176,12 @@ function processModule(
         module.inverter.startTimer = undefined;
     }
 
-    // Inverter harmonics and PF
-    module.inverter.thd = calculateTHD(module.inverter.loadPct, isLoadNonLinear);
+    // Inverter harmonics and PF (100kW rated module)
+    module.inverter.thd = module.inverter.status === ComponentStatus.NORMAL && module.inverter.loadPct > 0
+        ? (isLoadNonLinear ? 1.8 : 1.1)
+        : 0;
     module.inverter.pf = 0.88 + (module.inverter.loadPct / 100) * 0.1;
-    module.inverter.kva = (module.inverter.loadPct * 120 * 110 / 1000) / module.inverter.pf;
+    module.inverter.kva = module.inverter.loadPct > 0 ? ((module.inverter.loadPct / 100) * 100) / module.inverter.pf : 0;
 
     return module;
 }
@@ -285,7 +287,10 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     }
 
     // Correct 3-phase current formula: I = P / (sqrt(3) * V * PF)
-    const totalLoadAmps = (totalLoadkW * 1000) / (1.732 * 110 * 0.9);
+    const totalLoadAmps = s.voltages.loadBus > 50 ? (totalLoadkW * 1000) / (1.732 * s.voltages.loadBus * 0.9) : 0;
+    s.currents.totalOutput = totalLoadAmps;
+    s.currents.load1 = s.breakers[ParallelBreakerId.Load1] && s.voltages.loadBus > 50 ? (load1kW * 1000) / (1.732 * s.voltages.loadBus * 0.9) : 0;
+    s.currents.load2 = s.breakers[ParallelBreakerId.Load2] && s.voltages.loadBus > 50 ? (load2kW * 1000) / (1.732 * s.voltages.loadBus * 0.9) : 0;
 
     // --- PHASE & SYNC PHYSICS (Phase 3) ---
     const dt = 0.2; // 200ms

@@ -124,7 +124,32 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
                 {mistakeCount === 0 ? 'GRADE A (PERFECT)' : mistakeCount <= 2 ? `GRADE B (${mistakeCount} ERRORS)` : `NEEDS REVIEW (${mistakeCount} ERRORS)`}
               </span>
             </div>
-            <button onClick={() => onSelectProcedure('')} className="mt-3 bg-green-700 px-4 py-1.5 rounded hover:bg-green-600 text-sm font-bold">Return to Menu</button>
+            <div className="mt-3 flex gap-2 justify-center">
+              <button
+                onClick={() => {
+                  const report = {
+                    simulator: 'SafeOps UPS Single',
+                    procedureId: procedure.id,
+                    procedureName: procedure.name,
+                    mode: examMode ? 'EXAM CERTIFICATION' : 'GUIDED TRAINING',
+                    grade: mistakeCount === 0 ? 'GRADE A (PERFECT)' : mistakeCount <= 2 ? 'GRADE B' : 'NEEDS REVIEW',
+                    errors: mistakeCount,
+                    completedAt: new Date().toISOString(),
+                  };
+                  const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `SafeOps-SOP-${procedure.id}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="bg-cyan-700 px-3 py-1.5 rounded hover:bg-cyan-600 text-xs font-bold"
+              >
+                ⬇ EXPORT REPORT
+              </button>
+              <button onClick={() => onSelectProcedure('')} className="bg-green-700 px-4 py-1.5 rounded hover:bg-green-600 text-xs font-bold">Return to Menu</button>
+            </div>
           </div>
         )}
 

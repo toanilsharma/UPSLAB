@@ -121,10 +121,10 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             drawGrid(inputCtx, iw, ih);
 
             const utilVoltage = s.voltages.utilityInput;
-            const utilAmp = utilVoltage > 50 ? (ih / 2) * 0.7 : 0; 
-            const inputTHD = utilVoltage > 50 ? 5.6 : 0;
+            const utilAmp = utilVoltage > 50 ? ih * 0.19 : 0; 
+            const inputTHD = utilVoltage > 50 ? (s.controls?.nonLinearLoad ?? true ? 5.6 : 4.1) : 0;
             
-            drawDistortedWave(inputCtx, ih / 2, utilAmp, '#f59e0b', timeRef.current, true);
+            drawDistortedWave(inputCtx, ih * 0.56, utilAmp, '#f59e0b', timeRef.current, true);
             drawMetrics(inputCtx, iw, ih, utilVoltage, s.frequencies.utility, inputTHD, '#fbbf24', 'INPUT A (UTIL)');
 
             // OUTPUT
@@ -144,11 +144,11 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             const outputIsClean = anyInverterActive && !anyOnBypass;
             
             const loadVoltage = s.voltages.loadBus;
-            const loadAmp = loadVoltage > 50 ? (oh / 2) * 0.7 : 0;
+            const loadAmp = loadVoltage > 50 ? oh * 0.19 : 0;
             const outputTHD = loadVoltage > 50 ? (outputIsClean ? 1.5 : inputTHD) : 0;
             const outputColor = outputIsClean ? '#22c55e' : '#f59e0b';
 
-            drawDistortedWave(outputCtx, oh / 2, loadAmp, outputColor, timeRef.current, !outputIsClean);
+            drawDistortedWave(outputCtx, oh * 0.56, loadAmp, outputColor, timeRef.current, !outputIsClean);
             drawMetrics(outputCtx, ow, oh, loadVoltage, s.frequencies.load, outputTHD, outputColor, outputIsClean ? 'OUTPUT B (INV)' : 'OUTPUT B (BYP)');
 
             animationId = requestAnimationFrame(draw);

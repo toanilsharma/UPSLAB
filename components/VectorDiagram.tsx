@@ -59,8 +59,8 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
         labelB = 'BYP';
     } else if (pair === 'M1_M2' && isParallel) {
         phaseA = inverterPhase;
-        // Realistic inter-module CAN-bus droop jitter (±0.2°)
-        phaseB = (inverterPhase + Math.sin(Date.now() / 1400) * 0.22 + 360) % 360;
+        // Realistic inter-module CAN-bus droop offset (0.15° - 0.40°)
+        phaseB = (inverterPhase + 0.28 + Math.sin(Date.now() / 1400) * 0.12 + 360) % 360;
         freqDiff = m1Volt > 90 && m2Volt > 90 ? 0.01 : Math.abs(inverterFreq - bypassFreq);
         voltDiff = Math.abs(m1Volt - m2Volt);
         labelA = 'MOD 1';
@@ -172,7 +172,7 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
                                 strokeWidth="2.2"
                                 strokeLinecap="round"
                                 animate={{ x2: p.x, y2: p.y }}
-                                transition={{ type: 'spring', stiffness: 140, damping: 18 }}
+                                transition={{ type: 'tween', duration: 0.19, ease: 'linear' }}
                             />
                         );
                     })}
