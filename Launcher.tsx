@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const App = React.lazy(() => import('./App'));
 const ParallelApp = React.lazy(() => import('./ParallelApp'));
+const DualRedundantApp = React.lazy(() => import('./DualRedundantApp'));
 
 // --- VISUAL & UI COMPONENTS ---
 
@@ -65,8 +66,8 @@ const StatBadge = ({ label, value }: { label: string, value: string }) => (
 // --- MAIN LAUNCHER ---
 
 const Launcher = () => {
-    const [mode, setMode] = useState<'BOOT' | 'SELECT' | 'SINGLE' | 'PARALLEL'>('BOOT');
-    const [hoveredCard, setHoveredCard] = useState<'SINGLE' | 'PARALLEL' | null>(null);
+    const [mode, setMode] = useState<'BOOT' | 'SELECT' | 'SINGLE' | 'PARALLEL' | 'DUAL'>('BOOT');
+    const [hoveredCard, setHoveredCard] = useState<'SINGLE' | 'PARALLEL' | 'DUAL' | null>(null);
     const [showInfo, setShowInfo] = useState(false);
 
     useEffect(() => {
@@ -83,6 +84,7 @@ const Launcher = () => {
             SELECT: { path: '/', title: 'SafeOps UPS - Mode Selector | LiveSimulators.com' },
             SINGLE: { path: '/single-ups', title: 'SafeOps UPS - Single Module Simulator | LiveSimulators.com' },
             PARALLEL: { path: '/parallel-ups', title: 'SafeOps UPS - Parallel N+1 Simulator | LiveSimulators.com' },
+            DUAL: { path: '/dual-redundant-ups', title: 'SafeOps UPS - Dual Redundant 2N Simulator | LiveSimulators.com' },
         };
         const info = pageMap[mode];
         gtag('event', 'page_view', {
@@ -137,6 +139,13 @@ const Launcher = () => {
         return (
             <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-cyan-400 font-mono text-sm">LOADING PARALLEL SYSTEM SIMULATOR...</div>}>
                 <ParallelApp onReturnToMenu={() => setMode('SELECT')} />
+            </Suspense>
+        );
+    }
+    if (mode === 'DUAL') {
+        return (
+            <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-emerald-400 font-mono text-sm">LOADING 2N DUAL REDUNDANT SIMULATOR...</div>}>
+                <DualRedundantApp onReturnToMenu={() => setMode('SELECT')} />
             </Suspense>
         );
     }
@@ -318,6 +327,39 @@ const Launcher = () => {
                                 Enter System <span className="text-lg">→</span>
                             </button>
                         </motion.div>
+                    </div>
+                </motion.div>
+
+                {/* OPTION 3: DUAL REDUNDANT (2N A+B + DSTS + DCS/FIELD) */}
+                <motion.div
+                    onHoverStart={() => setHoveredCard('DUAL')}
+                    onHoverEnd={() => setHoveredCard(null)}
+                    onClick={() => setMode('DUAL')}
+                    animate={{
+                        flex: hoveredCard === 'DUAL' ? 1.5 : hoveredCard ? 0.75 : 1,
+                        borderColor: hoveredCard === 'DUAL' ? 'rgba(16, 185, 129, 0.6)' : 'rgba(255, 255, 255, 0.05)'
+                    }}
+                    transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                    className="relative flex-1 bg-gradient-to-br from-slate-900/40 to-slate-950/80 border-l border-white/5 cursor-pointer group overflow-hidden flex flex-col justify-end p-6 md:p-10 z-10 backdrop-blur-sm"
+                >
+                    <div className="relative z-10 max-w-md">
+                        <div className="text-[10px] font-black tracking-[0.25em] text-emerald-400 uppercase mb-2">
+                            2N (A+B) · Process Plant Distribution
+                        </div>
+                        <h2 className="text-3xl md:text-4xl font-black text-white italic tracking-tighter mb-2 group-hover:text-emerald-300 transition-colors">
+                            DUAL REDUNDANT
+                        </h2>
+                        <p className="text-slate-300 text-xs leading-relaxed mb-4">
+                            Independent UPS-A &amp; UPS-B trains feeding ACDB-A/B, Dual-PSU DCS (24V), Downstream Static Switch (DSTS-1), and Field Instruments.
+                        </p>
+                        <div className="flex gap-2 mb-3">
+                            <StatBadge label="Topology" value="2N A+B" />
+                            <StatBadge label="DSTS-1" value="<4ms" />
+                            <StatBadge label="Loads" value="DCS+Field" />
+                        </div>
+                        <button className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-3 group-hover:gap-6 transition-all w-fit">
+                            Enter System <span className="text-lg">→</span>
+                        </button>
                     </div>
                 </motion.div>
 

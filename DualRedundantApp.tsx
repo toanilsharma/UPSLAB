@@ -1,0 +1,488 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert } from 'lucide-react';
+import { DualSLD } from './components/DualSLD';
+import { DualDashboard } from './components/DualDashboard';
+import { DualFaceplate } from './components/DualFaceplate';
+import { DualProcedurePanel } from './components/DualProcedurePanel';
+import { DualWaveforms } from './components/DualWaveforms';
+import { FaultDropdown, FaultOption } from './components/FaultDropdown';
+import { VectorDiagram } from './components/VectorDiagram';
+import { QuickReferenceCard } from './components/QuickReferenceCard';
+import {
+    INITIAL_DUAL_STATE,
+    PROC_DUAL_DSTS_TRANSFER,
+    PROC_DUAL_TRAIN_A_MAINT,
+    PROC_DUAL_BUS_A_FAULT,
+    PROC_DUAL_MAINS_FAIL,
+} from './dual_constants';
+import {
+    DualSimulationState,
+    DualBreakerId,
+    DualProcedure,
+    DualLogEntry,
+    DualSystemMode,
+    ComponentStatus,
+} from './dual_types';
+import { calculateDualPowerFlow } from './services/dual_engine';
+import { DualUPSController } from './services/DualUPSController';
+import { audioService } from './services/audioService';
+
+interface DualRedundantAppProps {
+    onReturnToMenu?: () => void;
+}
+
+const PROCEDURES: DualProcedure[] = [
+    PROC_DUAL_DSTS_TRANSFER,
+    PROC_DUAL_TRAIN_A_MAINT,
+    PROC_DUAL_BUS_A_FAULT,
+    PROC_DUAL_MAINS_FAIL,
+];
+
+const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) => {
+    const [state, setState] = useState<DualSimulationState>(INITIAL_DUAL_STATE);
+    const [activeProcedure, setActiveProcedure] = useState<DualProcedure | null>(null);
+    const [stepIndex, setStepIndex] = useState(0);
+    const [procedureCompleted, setProcedureCompleted] = useState(false);
+    const [selectedComp, setSelectedComp] = useState<string | null>(null);
+    const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
+    const [logs, setLogs] = useState<DualLogEntry[]>([]);
+    const [showQuickRef, setShowQuickRef] = useState(false);
+    const [muted, setMuted] = useState(false);
+    const [alarmsAcked, setAlarmsAcked] = useState(false);
+    const [epoArmed, setEpoArmed] = useState(false);
+    const [sopCollapsed, setSopCollapsed] = useState(false);
+    const [bottomCollapsed, setBottomCollapsed] = useState(false);
+    const [rightTab, setRightTab] = useState<'LOGS' | 'SYNC'>('SYNC');
+    const [syncMode, setSyncMode] = useState<'BUS_AB' | 'A_BYP' | 'B_BYP'>('BUS_AB');
+
+    const addLog = useCallback((message: string, type: DualLogEntry['type'] = 'INFO') => {
+        setLogs(prev => [{
+            id: Math.random().toString(36).slice(2, 9),
+            timestamp: new Date().toLocaleTimeString(),
+            message,
+            type,
+        }, ...prev].slice(0, 40));
+    }, []);
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setState(prev => calculateDualPowerFlow(prev));
+        }, 200);
+        return () => clearInterval(timer);
+    }, []);
+
+    const toggleBreaker = (id: DualBreakerId) => {
+        const isClosing = !state.breakers[id];
+        const check = DualUPSController.checkBreakerPermission(id, isClosing, state);
+        if (!check.allowed) {
+            audioService.play('alarm_warning');
+            setBlockedBreakerId(id);
+            setTimeout(() => setBlockedBreakerId(null), 900);
+            addLog(`BLOCKED ${id}: ${check.reason}`, 'ERROR');
+            return;
+        }
+        audioService.play('breaker_close');
+        setState(prev => ({
+            ...prev,
+            breakers: { ...prev.breakers, [id]: isClosing },
+        }));
+        addLog(`Breaker ${id.replace('_', '-')} ${isClosing ? 'CLOSED' : 'OPENED'}`, 'ACTION');
+    };
+
+    const handleComponentAction = (target: string, action: string, value?: any) => {
+        audioService.play('button_click');
+        if (target === 'dsts') {
+            if (action === 'TRANSFER' && (value === 'A' || value === 'B')) {
+                setState(prev => ({
+                    ...prev,
+                    dsts: {
+                        ...prev.dsts,
+                        selectedSource: value,
+                        preferredSource: value,
+                        transferCount: prev.dsts.transferCount + 1,
+                    },
+                }));
+                addLog(`DSTS-1 Transferred to BUS ${value}`, 'ACTION');
+            } else if (action === 'TOGGLE_AUTO_RETRANSFER') {
+                setState(prev => ({
+                    ...prev,
+                    dsts: { ...prev.dsts, autoRetransfer: !prev.dsts.autoRetransfer },
+                }));
+            }
+            return;
+        }
+
+        const [trainKey, compKey] = target.split('.') as ['trainA' | 'trainB', 'rectifier' | 'inverter' | 'staticSwitch'];
+        if (!trainKey || !compKey) return;
+
+        setState(prev => {
+            const train = { ...prev.trains[trainKey] };
+            if (compKey === 'staticSwitch') {
+                const mode = action === 'FORCE_BYPASS' ? 'BYPASS' : 'INVERTER';
+                train.staticSwitch = { ...train.staticSwitch, mode, forceBypass: action === 'FORCE_BYPASS' };
+            } else if (compKey === 'rectifier' || compKey === 'inverter') {
+                train[compKey] = {
+                    ...train[compKey],
+                    status: action === 'START' ? ComponentStatus.STARTING : ComponentStatus.OFF,
+                };
+            }
+            return { ...prev, trains: { ...prev.trains, [trainKey]: train } };
+        });
+        addLog(`${target} -> ${action}`, 'ACTION');
+    };
+
+    const selectProcedure = (procId: string) => {
+        if (!procId) {
+            setActiveProcedure(null);
+            setState(INITIAL_DUAL_STATE);
+            setAlarmsAcked(false);
+            addLog('2N Dual-Redundant System Reset to Nominal', 'INFO');
+            return;
+        }
+        const proc = PROCEDURES.find(p => p.id === procId) || null;
+        setActiveProcedure(proc);
+        setStepIndex(0);
+        setProcedureCompleted(false);
+        if (proc) {
+            setState({ ...INITIAL_DUAL_STATE, ...proc.initialState } as DualSimulationState);
+            addLog(`Started ${proc.name}`, 'INFO');
+        }
+    };
+
+    const faultOptions: FaultOption[] = [
+        {
+            id: 'mainsAFailure',
+            label: 'Mains-A Fail',
+            detail: 'Utility-A 0V → Train A Batt',
+            category: 'SOURCE',
+            active: state.faults.mainsAFailure,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, mainsAFailure: !s.faults.mainsAFailure } })),
+        },
+        {
+            id: 'mainsBFailure',
+            label: 'Mains-B Fail',
+            detail: 'Utility-B 0V → Train B Batt',
+            category: 'SOURCE',
+            active: state.faults.mainsBFailure,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, mainsBFailure: !s.faults.mainsBFailure } })),
+        },
+        {
+            id: 'bypassFailure',
+            label: 'Bypass Supply Fail',
+            detail: 'Bypass 415V 0V → Byp blocked',
+            category: 'SOURCE',
+            active: state.faults.bypassFailure,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, bypassFailure: !s.faults.bypassFailure } })),
+        },
+        {
+            id: 'busAShortCircuit',
+            label: 'ACDB-A Bus Short',
+            detail: 'Trips Q4-A → DSTS to Bus B',
+            category: 'SHORT',
+            active: state.faults.busAShortCircuit,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, busAShortCircuit: !s.faults.busAShortCircuit } })),
+        },
+        {
+            id: 'busBShortCircuit',
+            label: 'ACDB-B Bus Short',
+            detail: 'Trips Q4-B → DSTS to Bus A',
+            category: 'SHORT',
+            active: state.faults.busBShortCircuit,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, busBShortCircuit: !s.faults.busBShortCircuit } })),
+        },
+        {
+            id: 'dcBusAShortCircuit',
+            label: 'DC Bus-A Short',
+            detail: 'Trips Q1-A & QF1-A',
+            category: 'SHORT',
+            active: state.faults.dcBusAShortCircuit,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dcBusAShortCircuit: !s.faults.dcBusAShortCircuit } })),
+        },
+        {
+            id: 'dstsFault',
+            label: 'DSTS-1 Fault',
+            detail: 'Field Instruments power loss',
+            category: 'POWER',
+            active: state.faults.dstsFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dstsFault: !s.faults.dstsFault } })),
+        },
+        {
+            id: 'trainARectFault',
+            label: 'Train-A Rectifier Fault',
+            detail: 'Train-A DC to Battery',
+            category: 'POWER',
+            active: state.faults.trainARectFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainARectFault: !s.faults.trainARectFault } })),
+        },
+        {
+            id: 'trainAInvFault',
+            label: 'Train-A Inverter Fault',
+            detail: 'STS-A transfers to Bypass',
+            category: 'POWER',
+            active: state.faults.trainAInvFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainAInvFault: !s.faults.trainAInvFault } })),
+        },
+        {
+            id: 'batteryFault',
+            label: 'Battery String Fault',
+            detail: 'Open string / 0V backup',
+            category: 'POWER',
+            active: state.faults.batteryFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, batteryFault: !s.faults.batteryFault } })),
+        },
+        {
+            id: 'dcLinkCapacitorFailure',
+            label: 'DC Capacitor Fail',
+            detail: 'IEC 62040-3 100Hz ripple',
+            category: 'STD',
+            active: state.faults.dcLinkCapacitorFailure,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dcLinkCapacitorFailure: !s.faults.dcLinkCapacitorFailure } })),
+        },
+        {
+            id: 'groundFault',
+            label: 'Ground Fault (HRG)',
+            detail: 'IEEE 142 High-Res Ground',
+            category: 'STD',
+            active: state.faults.groundFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, groundFault: !s.faults.groundFault } })),
+        },
+        {
+            id: 'syncDrift',
+            label: 'Bus-A Sync Drift',
+            detail: '±2.5Hz drift → Blocks DSTS',
+            category: 'STD',
+            active: state.faults.syncDrift,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, syncDrift: !s.faults.syncDrift } })),
+        },
+        {
+            id: 'hvacFailure',
+            label: 'HVAC / Overtemp',
+            detail: '42°C ambient thermal stress',
+            category: 'STD',
+            active: state.controls.hvacFailure,
+            onToggle: () => setState(s => ({ ...s, controls: { ...s.controls, hvacFailure: !s.controls.hvacFailure } })),
+        },
+    ];
+
+    return (
+        <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-200 font-sans selection:bg-cyan-500/30">
+            <div className="flex-1 flex flex-col min-w-0">
+                {/* DISTINCT STEEL-NAVY TOP SCADA HEADER */}
+                <div className="flex-none flex flex-col bg-gradient-to-r from-slate-800 via-[#15233b] to-slate-800 border-b-2 border-cyan-400/50 shadow-[0_4px_16px_rgba(0,0,0,0.45)] z-10">
+                    <div className="h-11 px-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 shrink-0">
+                            <div className="flex items-center gap-1.5 cursor-pointer group" onClick={onReturnToMenu} title="Return to Mode Selector">
+                                <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">
+                                    SafeOps <span className="text-cyan-400">UPS</span>
+                                </h1>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-400/60">2N DUAL</span>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
+                                state.systemMode === DualSystemMode.ONLINE_2N ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200' :
+                                state.systemMode === DualSystemMode.BATTERY_2N ? 'bg-orange-950/80 border-orange-400/70 text-orange-200 animate-pulse' :
+                                state.systemMode === DualSystemMode.EMERGENCY_SHUTDOWN || state.systemMode === DualSystemMode.FAULT_LOCKOUT ? 'bg-red-950/90 border-red-400 text-red-200 animate-pulse' :
+                                'bg-amber-950/80 border-amber-400/60 text-amber-200'
+                            }`}>
+                                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                                {state.systemMode.replace(/_/g, ' ')}
+                            </span>
+                            <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-100">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                110V · {state.frequencies.busA.toFixed(1)}Hz
+                            </span>
+                        </div>
+
+                        <div className="flex-1 flex justify-center min-w-0 px-2">
+                            {state.alarms.length > 0 ? (
+                                <div className={`flex items-center gap-2 px-2.5 py-0.5 rounded border text-[10px] font-mono max-w-full ${alarmsAcked ? 'bg-amber-950/70 border-amber-500/60 text-amber-100' : 'bg-red-950/90 border-red-400 text-red-100 animate-pulse'}`}>
+                                    <span className="font-black shrink-0">{alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}</span>
+                                    <span className="truncate font-bold">{state.alarms[0]}</span>
+                                    {!alarmsAcked && (
+                                        <button onClick={() => setAlarmsAcked(true)} className="px-1.5 bg-slate-900 border border-white/30 rounded text-[9px] font-bold text-white shrink-0">
+                                            ACK
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <span className="hidden xl:inline text-[10px] font-mono font-medium text-slate-200 tracking-wider uppercase">
+                                    IEC 62040-3 2N (A+B) · DSTS-1 · DCS 24V · IEEE 142
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <button onClick={onReturnToMenu} className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-400 rounded text-[11px] font-bold text-white">
+                                <Home size={13} /> <span className="hidden xl:inline">HOME</span>
+                            </button>
+                            <button onClick={() => selectProcedure('')} className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700/90 hover:bg-emerald-600 border border-emerald-400/60 rounded text-[11px] font-bold text-white">
+                                <RotateCcw size={13} /> <span className="hidden xl:inline">RESET</span>
+                            </button>
+                            <button onClick={() => setShowQuickRef(r => !r)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold ${showQuickRef ? 'bg-cyan-600 border-cyan-300 text-white' : 'bg-slate-800 border-slate-600 text-slate-100'}`}>
+                                <BookOpen size={13} /> <span className="hidden lg:inline">REF</span>
+                            </button>
+                            <button
+                                onClick={() => { const m = !muted; setMuted(m); audioService.setEnabled(!m); }}
+                                className={`p-1.5 rounded border ${muted ? 'bg-slate-800 border-slate-600 text-slate-300' : 'bg-slate-800 border-slate-600 text-cyan-300'}`}
+                            >
+                                {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                            </button>
+                            <button
+                                onClick={() => {
+                                    if (state.faults.epo) {
+                                        setState(prev => ({ ...prev, faults: { ...prev.faults, epo: false } }));
+                                        return;
+                                    }
+                                    if (!epoArmed) {
+                                        setEpoArmed(true);
+                                        setTimeout(() => setEpoArmed(false), 3000);
+                                    } else {
+                                        setEpoArmed(false);
+                                        audioService.play('alarm_critical');
+                                        setState(prev => ({ ...prev, faults: { ...prev.faults, epo: true } }));
+                                        addLog('CRITICAL: 2N EPO ACTIVATED', 'ALARM');
+                                    }
+                                }}
+                                className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-black ${state.faults.epo || epoArmed ? 'bg-red-600 border-white text-white animate-pulse' : 'bg-red-950/80 hover:bg-red-900 border-red-500/70 text-red-200'}`}
+                            >
+                                <OctagonAlert size={13} /> <span>{state.faults.epo ? 'RESET EPO' : epoArmed ? 'CONFIRM EPO' : 'EPO'}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                {/* MAIN WORKSPACE: LHS TELEMETRY + SLD + BOTTOM DOCK */}
+                <div className="flex-1 flex min-h-0">
+                    <div className="w-36 flex-none bg-slate-900/95 border-r border-slate-800">
+                        <DualDashboard
+                            state={state}
+                            vertical
+                            faultSlot={
+                                <FaultDropdown
+                                    options={faultOptions}
+                                    onClearAll={() => { setState(INITIAL_DUAL_STATE); addLog('All 2N Faults Cleared', 'INFO'); }}
+                                />
+                            }
+                        />
+                    </div>
+
+                    <div className="flex-1 flex flex-col min-w-0">
+                        <div className="flex-1 min-h-0 relative bg-slate-950 overflow-hidden">
+                            <DualSLD
+                                state={state}
+                                onBreakerToggle={toggleBreaker}
+                                onComponentClick={setSelectedComp}
+                                blockedBreakerId={blockedBreakerId}
+                                highlightTarget={activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
+                            />
+                        </div>
+
+                        {/* BOTTOM DOCK */}
+                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-36'}`}>
+                            {bottomCollapsed ? (
+                                <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
+                                    <div className="flex items-center gap-4 text-[10px] font-mono text-slate-300">
+                                        <span className="font-bold text-cyan-400">2N TELEMETRY DOCK</span>
+                                        <span>BUS A: {state.voltages.busA.toFixed(0)}V</span>
+                                        <span>BUS B: {state.voltages.busB.toFixed(0)}V</span>
+                                        <span>DSTS: BUS {state.dsts.selectedSource} ({state.dsts.syncError.toFixed(1)}°)</span>
+                                    </div>
+                                    <button onClick={() => setBottomCollapsed(false)} className="text-[10px] font-bold text-cyan-400 px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                                        EXPAND ▲
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex-1 flex min-h-0">
+                                    <div className="w-1/2 h-full border-r border-slate-800">
+                                        <DualWaveforms state={state} />
+                                    </div>
+                                    <div className="w-1/2 h-full bg-slate-900 flex flex-col min-h-0">
+                                        <div className="flex bg-slate-800/50 border-b border-slate-800">
+                                            <button onClick={() => setRightTab('LOGS')} className={`flex-1 py-1.5 text-[10px] font-bold ${rightTab === 'LOGS' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
+                                                EVENT LOG
+                                            </button>
+                                            <button onClick={() => setRightTab('SYNC')} className={`flex-1 py-1.5 text-[10px] font-bold ${rightTab === 'SYNC' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
+                                                PHASE SYNC
+                                            </button>
+                                            <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1.5 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-800">
+                                                ▼
+                                            </button>
+                                        </div>
+                                        {rightTab === 'LOGS' ? (
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1">
+                                                {logs.map(l => (
+                                                    <div key={l.id} className="flex gap-2 text-slate-300">
+                                                        <span className="text-slate-500">{l.timestamp}</span>
+                                                        <span className={l.type === 'ALARM' || l.type === 'ERROR' ? 'text-red-400 font-bold' : 'text-cyan-300'}>{l.message}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="flex-1 flex flex-col min-h-0">
+                                                <div className="flex items-center gap-1 px-2 py-1 border-b border-slate-800 bg-slate-950/60">
+                                                    <button onClick={() => setSyncMode('BUS_AB')} className={`px-2 py-0.5 rounded text-[9px] font-bold ${syncMode === 'BUS_AB' ? 'bg-cyan-700 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                                                        BUS-A ↔ BUS-B
+                                                    </button>
+                                                    <button onClick={() => setSyncMode('A_BYP')} className={`px-2 py-0.5 rounded text-[9px] font-bold ${syncMode === 'A_BYP' ? 'bg-cyan-700 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                                                        UPS-A ↔ BYP
+                                                    </button>
+                                                    <button onClick={() => setSyncMode('B_BYP')} className={`px-2 py-0.5 rounded text-[9px] font-bold ${syncMode === 'B_BYP' ? 'bg-cyan-700 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                                                        UPS-B ↔ BYP
+                                                    </button>
+                                                </div>
+                                                <div className="flex-1 min-h-0">
+                                                    <VectorDiagram
+                                                        inverterPhase={syncMode === 'B_BYP' ? state.voltages.busBPhase : state.voltages.busAPhase}
+                                                        bypassPhase={syncMode === 'BUS_AB' ? state.voltages.busBPhase : state.voltages.bypassPhase}
+                                                        syncStatus={state.dsts.syncStatus}
+                                                        inverterFreq={syncMode === 'B_BYP' ? state.frequencies.busB : state.frequencies.busA}
+                                                        bypassFreq={syncMode === 'BUS_AB' ? state.frequencies.busB : state.frequencies.utilityA}
+                                                        inverterVolt={syncMode === 'B_BYP' ? state.voltages.busB : state.voltages.busA}
+                                                        bypassVolt={syncMode === 'BUS_AB' ? state.voltages.busB : 110}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* RIGHT COLUMN: 2N SOP DRAWER */}
+            <div className={`${sopCollapsed ? 'w-10' : 'w-[272px]'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
+                <button
+                    onClick={() => setSopCollapsed(c => !c)}
+                    className="h-8 px-2 flex items-center justify-center border-b border-slate-800 bg-slate-950/60 hover:bg-slate-800 text-[10px] font-bold text-cyan-400"
+                >
+                    {sopCollapsed ? '«' : '» HIDE SOPs'}
+                </button>
+                {sopCollapsed ? (
+                    <div className="flex-1 flex items-center justify-center cursor-pointer hover:bg-slate-800/40" onClick={() => setSopCollapsed(false)}>
+                        <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase [writing-mode:vertical-rl] rotate-180">2N SOPs</span>
+                    </div>
+                ) : (
+                    <DualProcedurePanel
+                        procedure={activeProcedure}
+                        currentStepIndex={stepIndex}
+                        state={state}
+                        onNextStep={() => {
+                            if (!activeProcedure) return;
+                            if (stepIndex < activeProcedure.steps.length - 1) setStepIndex(i => i + 1);
+                            else setProcedureCompleted(true);
+                        }}
+                        onSelectProcedure={selectProcedure}
+                        completed={procedureCompleted}
+                        procedures={PROCEDURES}
+                    />
+                )}
+            </div>
+
+            <DualFaceplate componentId={selectedComp} state={state} onClose={() => setSelectedComp(null)} onAction={handleComponentAction} />
+            {showQuickRef && <QuickReferenceCard onClose={() => setShowQuickRef(false)} />}
+        </div>
+    );
+};
+
+export default DualRedundantApp;

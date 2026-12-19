@@ -1,0 +1,423 @@
+import { DualSimulationState, DualBreakerId, ComponentStatus, UPSModuleState } from '../dual_types';
+import { DualUPSController } from './DualUPSController';
+
+const AMBIENT_TEMP = 22;
+const THERMAL_MASS = 0.08;
+const COOLING_FACTOR = 0.015;
+const BYPASS_XFMR_RATIO = 110 / 415;
+
+function calcRi(chargePct: number, temp: number): number {
+    const baseRi = 0.018;
+    const chargeFactor = 1 + Math.pow((100 - chargePct) / 100, 2) * 4;
+    const tempFactor = 1 + Math.abs(temp - 25) * 0.015;
+    return baseRi * chargeFactor * tempFactor;
+}
+
+function processTrain(
+    trainIn: UPSModuleState,
+    utilityV: number,
+    bypassV: number,
+    breakers: { q1: boolean; q2: boolean; q3: boolean; q4: boolean; qf1: boolean },
+    dcShort: boolean,
+    batteryFault: boolean,
+    dcCapFault: boolean,
+    syncDrift: boolean,
+    isNonLinear: boolean,
+    roomAmbient: number,
+    now: number
+): UPSModuleState {
+    const t = JSON.parse(JSON.stringify(trainIn)) as UPSModuleState;
+    const utilityLive = utilityV > 400;
+    const bypassLive = bypassV > 400;
+
+    // 1. Rectifier
+    if (dcShort) {
+        t.rectifier.status = ComponentStatus.FAULT;
+        t.rectifier.voltageOut = 0;
+    } else if (t.rectifier.status === ComponentStatus.FAULT) {
+        t.rectifier.voltageOut = 0;
+        t.rectifier.startTimer = undefined;
+    } else if (breakers.q1 && utilityLive) {
+        if (t.rectifier.status === ComponentStatus.STARTING) {
+            if (t.rectifier.startTimer === undefined || t.rectifier.startTimer === 0) t.rectifier.startTimer = 10.0;
+            t.rectifier.startTimer = Math.max(0, t.rectifier.startTimer - 0.2);
+            const targetV = t.rectifier.boostCharge ? 235 : 225;
+            const prog = (10.0 - t.rectifier.startTimer) / 10.0;
+            t.rectifier.voltageOut = targetV * prog;
+            t.rectifier.prechargePct = Math.min(100, prog * 200);
+            t.rectifier.walkInPct = Math.max(0, (prog - 0.5) * 200);
+            if (t.rectifier.startTimer <= 0) {
+                t.rectifier.status = ComponentStatus.NORMAL;
+                t.rectifier.voltageOut = targetV;
+                t.rectifier.startTimer = 0;
+            }
+        } else if (t.rectifier.status === ComponentStatus.NORMAL) {
+            const targetV = t.rectifier.boostCharge ? 235 : 225;
+            t.rectifier.voltageOut = targetV + Math.sin(now / 2000) * 0.2;
+            t.rectifier.prechargePct = 100;
+            t.rectifier.walkInPct = 100;
+        } else {
+            t.rectifier.voltageOut = Math.max(0, t.rectifier.voltageOut * 0.94);
+        }
+    } else {
+        t.rectifier.status = ComponentStatus.OFF;
+        t.rectifier.voltageOut = Math.max(0, t.rectifier.voltageOut * 0.90);
+        t.rectifier.startTimer = undefined;
+    }
+
+    // 2. DC Bus & Battery
+    let busV = 0;
+    let dcSource: 'RECT' | 'BATT' | 'NONE' = 'NONE';
+    t.battery.current = 0;
+
+    if (t.rectifier.status === ComponentStatus.NORMAL && t.rectifier.voltageOut > 180) {
+        busV = t.rectifier.voltageOut;
+        dcSource = 'RECT';
+    }
+
+    const battConn = breakers.qf1 && !batteryFault && !dcShort;
+    if (battConn) {
+        let curve = 1.0;
+        if (t.battery.chargeLevel > 90) curve = 1.05;
+        else if (t.battery.chargeLevel < 20) curve = 0.90;
+        const ocv = 180 + (t.battery.chargeLevel / 100) * 32 * curve;
+        t.battery.ri = calcRi(t.battery.chargeLevel, t.battery.temp);
+        t.battery.voltage = ocv;
+        if (dcSource === 'RECT') {
+            if (t.battery.chargeLevel < 100) {
+                t.battery.current = Math.max(0, busV - ocv) * 0.5;
+                t.battery.chargeLevel = Math.min(100, t.battery.chargeLevel + t.battery.current / 1000);
+            } else {
+                t.battery.current = 0.2;
+            }
+        } else if (t.battery.chargeLevel > 0) {
+            busV = ocv;
+            dcSource = 'BATT';
+        }
+    } else if (dcSource === 'NONE') {
+        busV = dcShort ? 0 : Math.max(0, t.dcBusVoltage * 0.92);
+    }
+
+    if (batteryFault || dcShort) {
+        t.battery.voltage = 0;
+        t.battery.current = 0;
+    }
+
+    if (dcCapFault && busV > 0) {
+        const ripple = Math.sin((now / 1000) * 2 * Math.PI * 100) * 50;
+        busV = Math.max(0, busV + ripple);
+    }
+    t.dcBusVoltage = dcShort ? 0 : busV;
+
+    // 3. Inverter
+    if (dcShort || t.inverter.status === ComponentStatus.FAULT) {
+        t.inverter.status = ComponentStatus.FAULT;
+        t.inverter.voltageOut = 0;
+        t.inverter.startTimer = undefined;
+    } else if (t.dcBusVoltage > 155 && t.inverter.status !== ComponentStatus.OFF) {
+        if (t.inverter.status === ComponentStatus.STARTING) {
+            if (t.inverter.startTimer === undefined || t.inverter.startTimer === 0) t.inverter.startTimer = 10.0;
+            t.inverter.startTimer = Math.max(0, t.inverter.startTimer - 0.2);
+            const prog = (10.0 - t.inverter.startTimer) / 10.0;
+            t.inverter.voltageOut = 110 * prog;
+            if (t.inverter.startTimer <= 0) {
+                t.inverter.status = ComponentStatus.NORMAL;
+                t.inverter.voltageOut = 110;
+                t.inverter.startTimer = 0;
+            }
+        } else {
+            t.inverter.voltageOut = 110 + Math.sin(now / 1000) * 0.2;
+            t.inverter.startTimer = 0;
+        }
+    } else {
+        t.inverter.status = ComponentStatus.OFF;
+        t.inverter.voltageOut = 0;
+        t.inverter.startTimer = undefined;
+    }
+
+    // 4. STS Auto-Transfer
+    const invReady = t.inverter.status === ComponentStatus.NORMAL && t.inverter.voltageOut > 99;
+    const bypAvail = bypassLive && breakers.q2;
+    if (t.staticSwitch.mode === 'INVERTER') {
+        if (!invReady && bypAvail) t.staticSwitch.mode = 'BYPASS';
+    } else if (invReady && t.staticSwitch.syncError < 5 && !t.staticSwitch.forceBypass && !syncDrift) {
+        t.staticSwitch.mode = 'INVERTER';
+    }
+
+    t.inverter.thd = t.inverter.status === ComponentStatus.NORMAL && t.inverter.loadPct > 0 ? (isNonLinear ? 1.8 : 1.1) : 0;
+    t.inverter.pf = 0.88 + (t.inverter.loadPct / 100) * 0.09;
+    t.rectifier.pf = 0.94 + (t.rectifier.loadPct / 100) * 0.05;
+    t.rectifier.thd = t.rectifier.status === ComponentStatus.NORMAL ? 1.4 : 0;
+
+    // Thermal model
+    const updateT = (cur: number, load: number, on: boolean) => {
+        const tgt = on ? roomAmbient + load * 0.55 : roomAmbient;
+        const diff = tgt - cur;
+        return cur + diff * (diff > 0 ? THERMAL_MASS : COOLING_FACTOR);
+    };
+    t.rectifier.temperature = updateT(t.rectifier.temperature, t.rectifier.loadPct, t.rectifier.status === ComponentStatus.NORMAL);
+    t.inverter.temperature = updateT(t.inverter.temperature, t.inverter.loadPct, t.inverter.status === ComponentStatus.NORMAL);
+    t.battery.temp = Math.max(roomAmbient, t.battery.temp + Math.abs(t.battery.current) * 0.08 - (t.battery.temp - roomAmbient) * 0.05);
+
+    return t;
+}
+
+export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimulationState => {
+    const now = Date.now();
+    let s = DualUPSController.processTick(prevState);
+
+    s = {
+        ...s,
+        breakers: { ...s.breakers },
+        voltages: { ...s.voltages },
+        frequencies: { ...s.frequencies },
+        trains: {
+            trainA: JSON.parse(JSON.stringify(s.trains.trainA)),
+            trainB: JSON.parse(JSON.stringify(s.trains.trainB)),
+        },
+        dsts: { ...s.dsts },
+        loads: { ...s.loads },
+        faults: { ...s.faults },
+        alarms: [],
+        lastTick: now,
+    };
+
+    const dt = 0.2;
+    const VISUAL_ROT_DEG = 18;
+    const normDeg = (d: number) => ((d % 360) + 360) % 360;
+
+    // 0. Utility & Bypass Sources
+    const genset = Boolean(s.controls?.gensetMode);
+    if (s.faults.mainsAFailure) {
+        s.voltages.utilityAInput = 0;
+        s.frequencies.utilityA = 0;
+    } else {
+        s.voltages.utilityAInput = genset ? 415 + Math.sin(now / 1400) * 4 : 415 + Math.sin(now / 3100) * 0.8;
+        s.frequencies.utilityA = genset ? 50.0 + Math.sin(now / 1800) * 0.35 : 50.0 + Math.sin(now / 4200) * 0.02;
+    }
+
+    if (s.faults.mainsBFailure) {
+        s.voltages.utilityBInput = 0;
+        s.frequencies.utilityB = 0;
+    } else {
+        s.voltages.utilityBInput = genset ? 415 + Math.sin(now / 1500) * 4 : 415 + Math.cos(now / 3100) * 0.8;
+        s.frequencies.utilityB = genset ? 50.0 + Math.cos(now / 1800) * 0.35 : 50.0 + Math.cos(now / 4200) * 0.02;
+    }
+
+    if (s.faults.bypassFailure) {
+        s.voltages.bypassAInput = 0;
+        s.voltages.bypassBInput = 0;
+    } else {
+        s.voltages.bypassAInput = 415 + Math.sin(now / 3100) * 0.8;
+        s.voltages.bypassBInput = 415 + Math.cos(now / 3100) * 0.8;
+    }
+
+    // Enforce DC short breaker trips
+    if (s.faults.dcBusAShortCircuit) {
+        s.breakers[DualBreakerId.Q1_A] = false;
+        s.breakers[DualBreakerId.QF1_A] = false;
+    }
+    if (s.faults.dcBusBShortCircuit) {
+        s.breakers[DualBreakerId.Q1_B] = false;
+        s.breakers[DualBreakerId.QF1_B] = false;
+    }
+
+    // Phase & Sync
+    s.voltages.bypassPhase = normDeg(s.voltages.bypassPhase + VISUAL_ROT_DEG + (s.frequencies.utilityA - 50) * 360 * dt);
+    if (s.faults.syncDrift) {
+        s.frequencies.busA = 50.0 + Math.sin(now / 3000) * 2.5;
+        s.voltages.busAPhase = normDeg(s.voltages.busAPhase + VISUAL_ROT_DEG + (s.frequencies.busA - 50) * 360 * dt);
+    } else {
+        s.frequencies.busA = s.frequencies.utilityA || 50.0;
+        s.voltages.busAPhase = normDeg(s.voltages.bypassPhase + Math.sin(now / 1100) * 0.35);
+    }
+    s.frequencies.busB = s.frequencies.utilityB || 50.0;
+    s.voltages.busBPhase = normDeg(s.voltages.bypassPhase + Math.cos(now / 1200) * 0.35);
+
+    const calcSyncErr = (p1: number, p2: number) => {
+        let e = Math.abs(p1 - p2);
+        return e > 180 ? 360 - e : e;
+    };
+    s.trains.trainA.staticSwitch.syncError = calcSyncErr(s.voltages.busAPhase, s.voltages.bypassPhase);
+    s.trains.trainA.staticSwitch.syncStatus = s.trains.trainA.staticSwitch.syncError < 2 ? 'SYNCED' : s.trains.trainA.staticSwitch.syncError < 10 ? 'DRIFTING' : 'OUT_OF_SYNC';
+    s.trains.trainB.staticSwitch.syncError = calcSyncErr(s.voltages.busBPhase, s.voltages.bypassPhase);
+    s.trains.trainB.staticSwitch.syncStatus = s.trains.trainB.staticSwitch.syncError < 2 ? 'SYNCED' : s.trains.trainB.staticSwitch.syncError < 10 ? 'DRIFTING' : 'OUT_OF_SYNC';
+
+    // Process Train A & Train B
+    const roomAmbient = s.controls?.hvacFailure ? 42 : AMBIENT_TEMP;
+    const isNonLin = Boolean(s.controls?.nonLinearLoad);
+    s.trains.trainA = processTrain(
+        s.trains.trainA,
+        s.voltages.utilityAInput,
+        s.voltages.bypassAInput,
+        {
+            q1: s.breakers[DualBreakerId.Q1_A],
+            q2: s.breakers[DualBreakerId.Q2_A],
+            q3: s.breakers[DualBreakerId.Q3_A],
+            q4: s.breakers[DualBreakerId.Q4_A],
+            qf1: s.breakers[DualBreakerId.QF1_A],
+        },
+        s.faults.dcBusAShortCircuit,
+        s.faults.batteryFault,
+        s.faults.dcLinkCapacitorFailure,
+        s.faults.syncDrift,
+        isNonLin,
+        roomAmbient,
+        now
+    );
+    s.trains.trainB = processTrain(
+        s.trains.trainB,
+        s.voltages.utilityBInput,
+        s.voltages.bypassBInput,
+        {
+            q1: s.breakers[DualBreakerId.Q1_B],
+            q2: s.breakers[DualBreakerId.Q2_B],
+            q3: s.breakers[DualBreakerId.Q3_B],
+            q4: s.breakers[DualBreakerId.Q4_B],
+            qf1: s.breakers[DualBreakerId.QF1_B],
+        },
+        s.faults.dcBusBShortCircuit,
+        s.faults.batteryFault,
+        s.faults.dcLinkCapacitorFailure,
+        false,
+        isNonLin,
+        roomAmbient,
+        now
+    );
+
+    // 5. ACDB-A & ACDB-B Bus Voltages
+    const calcBusV = (train: UPSModuleState, bypV: number, q2: boolean, q3: boolean, q4: boolean, shortFault: boolean) => {
+        if (shortFault) return 0;
+        if (q3 && bypV > 400) return bypV * BYPASS_XFMR_RATIO;
+        if (!q4) return 0;
+        if (train.staticSwitch.mode === 'INVERTER') return train.inverter.voltageOut;
+        return q2 && bypV > 400 ? bypV * BYPASS_XFMR_RATIO : 0;
+    };
+
+    if (s.faults.busAShortCircuit) {
+        s.breakers[DualBreakerId.Q4_A] = false;
+        s.breakers[DualBreakerId.Q3_A] = false;
+        s.breakers[DualBreakerId.CB_DCS_A] = false;
+        s.breakers[DualBreakerId.CB_DSTS_A] = false;
+        s.breakers[DualBreakerId.CB_SINGLE] = false;
+    }
+    if (s.faults.busBShortCircuit) {
+        s.breakers[DualBreakerId.Q4_B] = false;
+        s.breakers[DualBreakerId.Q3_B] = false;
+        s.breakers[DualBreakerId.CB_DCS_B] = false;
+        s.breakers[DualBreakerId.CB_DSTS_B] = false;
+    }
+
+    s.voltages.busA = calcBusV(s.trains.trainA, s.voltages.bypassAInput, s.breakers[DualBreakerId.Q2_A], s.breakers[DualBreakerId.Q3_A], s.breakers[DualBreakerId.Q4_A], s.faults.busAShortCircuit);
+    s.voltages.busB = calcBusV(s.trains.trainB, s.voltages.bypassBInput, s.breakers[DualBreakerId.Q2_B], s.breakers[DualBreakerId.Q3_B], s.breakers[DualBreakerId.Q4_B], s.faults.busBShortCircuit);
+
+    // 6. Downstream Static Transfer Switch (DSTS-1)
+    const dstsFeedALive = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DSTS_A];
+    const dstsFeedBLive = s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DSTS_B];
+    s.dsts.syncError = calcSyncErr(s.voltages.busAPhase, s.voltages.busBPhase);
+    s.dsts.syncStatus = s.dsts.syncError < 2 ? 'SYNCED' : s.dsts.syncError < 10 ? 'DRIFTING' : 'OUT_OF_SYNC';
+    s.dsts.faulted = s.faults.dstsFault;
+
+    if (s.faults.dstsFault) {
+        s.dsts.outputVolts = 0;
+    } else {
+        const prevSrc = s.dsts.selectedSource;
+        if (s.dsts.selectedSource === 'A') {
+            if (!dstsFeedALive && dstsFeedBLive) {
+                s.dsts.selectedSource = 'B';
+                s.dsts.transferCount += 1;
+                s.dsts.lastTransferMs = s.dsts.syncError > 10 ? 18.5 : 3.1;
+            } else if (s.dsts.preferredSource === 'B' && dstsFeedBLive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+                s.dsts.selectedSource = 'B';
+                s.dsts.transferCount += 1;
+            }
+        } else {
+            if (!dstsFeedBLive && dstsFeedALive) {
+                s.dsts.selectedSource = 'A';
+                s.dsts.transferCount += 1;
+                s.dsts.lastTransferMs = s.dsts.syncError > 10 ? 18.5 : 3.1;
+            } else if (s.dsts.preferredSource === 'A' && dstsFeedALive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+                s.dsts.selectedSource = 'A';
+                s.dsts.transferCount += 1;
+            }
+        }
+        if (prevSrc !== s.dsts.selectedSource) {
+            s.alarms.push(`DSTS-1 AUTO-TRANSFERRED TO BUS ${s.dsts.selectedSource} (${s.dsts.lastTransferMs}ms)`);
+        }
+        s.dsts.outputVolts = s.dsts.selectedSource === 'A'
+            ? (dstsFeedALive ? s.voltages.busA : 0)
+            : (dstsFeedBLive ? s.voltages.busB : 0);
+    }
+
+    // 7. Load-End Consumers (DCS Dual-PSU, Field Instruments via DSTS, Single-Cord Load)
+    const loadScale = (s.controls?.loadScalePct ?? 100) / 100;
+    s.loads.dcsPsuA = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DCS_A];
+    s.loads.dcsPsuB = s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DCS_B];
+    s.loads.dcsDualLive = s.loads.dcsPsuA || s.loads.dcsPsuB;
+    s.loads.dcs24VBus = s.loads.dcsDualLive ? 24.1 : 0;
+    s.loads.dcsKW = s.loads.dcsDualLive ? 40 * loadScale : 0;
+
+    s.loads.fieldLive = s.dsts.outputVolts > 90 && s.breakers[DualBreakerId.CB_FIELD];
+    s.loads.fieldKW = s.loads.fieldLive ? 30 * loadScale : 0;
+
+    s.loads.singleCordLive = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_SINGLE];
+    s.loads.singleCordKW = s.loads.singleCordLive ? 15 * loadScale : 0;
+
+    // Distribute kW back onto ACDB-A & ACDB-B
+    const dcsKW_A = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? s.loads.dcsKW / 2 : s.loads.dcsKW) : 0;
+    const dcsKW_B = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? s.loads.dcsKW / 2 : s.loads.dcsKW) : 0;
+    const fieldKW_A = s.loads.fieldLive && s.dsts.selectedSource === 'A' ? s.loads.fieldKW : 0;
+    const fieldKW_B = s.loads.fieldLive && s.dsts.selectedSource === 'B' ? s.loads.fieldKW : 0;
+
+    const busAKW = dcsKW_A + fieldKW_A + s.loads.singleCordKW;
+    const busBKW = dcsKW_B + fieldKW_B;
+
+    s.busAAmps = s.voltages.busA > 50 ? (busAKW * 1000) / (1.732 * s.voltages.busA * 0.92) : 0;
+    s.busBAmps = s.voltages.busB > 50 ? (busBKW * 1000) / (1.732 * s.voltages.busB * 0.92) : 0;
+    s.dsts.outputAmps = s.dsts.outputVolts > 50 && s.breakers[DualBreakerId.CB_FIELD]
+        ? (s.loads.fieldKW * 1000) / (1.732 * s.dsts.outputVolts * 0.92)
+        : 0;
+
+    // Train loadPct & battery discharge
+    const RATED_KW = 80;
+    s.trains.trainA.inverter.loadPct = s.trains.trainA.staticSwitch.mode === 'INVERTER' && s.breakers[DualBreakerId.Q4_A] && !s.breakers[DualBreakerId.Q3_A] ? (busAKW / RATED_KW) * 100 : 0;
+    s.trains.trainB.inverter.loadPct = s.trains.trainB.staticSwitch.mode === 'INVERTER' && s.breakers[DualBreakerId.Q4_B] && !s.breakers[DualBreakerId.Q3_B] ? (busBKW / RATED_KW) * 100 : 0;
+    s.trains.trainA.rectifier.loadPct = s.trains.trainA.inverter.loadPct;
+    s.trains.trainB.rectifier.loadPct = s.trains.trainB.inverter.loadPct;
+
+    if (s.trains.trainA.rectifier.status !== ComponentStatus.NORMAL && s.trains.trainA.inverter.status === ComponentStatus.NORMAL && s.breakers[DualBreakerId.QF1_A] && !s.faults.batteryFault && s.trains.trainA.dcBusVoltage > 155) {
+        const dcAmps = ((busAKW * 1000) / 0.95) / s.trains.trainA.dcBusVoltage;
+        s.trains.trainA.battery.current = -dcAmps;
+        s.trains.trainA.battery.chargeLevel = Math.max(0, s.trains.trainA.battery.chargeLevel - dcAmps / 5000);
+    }
+    if (s.trains.trainB.rectifier.status !== ComponentStatus.NORMAL && s.trains.trainB.inverter.status === ComponentStatus.NORMAL && s.breakers[DualBreakerId.QF1_B] && !s.faults.batteryFault && s.trains.trainB.dcBusVoltage > 155) {
+        const dcAmps = ((busBKW * 1000) / 0.95) / s.trains.trainB.dcBusVoltage;
+        s.trains.trainB.battery.current = -dcAmps;
+        s.trains.trainB.battery.chargeLevel = Math.max(0, s.trains.trainB.battery.chargeLevel - dcAmps / 5000);
+    }
+
+    s.totalKW = busAKW + busBKW;
+    s.pf = 0.92;
+    s.totalKVA = s.totalKW / s.pf;
+    s.thd = s.totalKW > 0 ? (isNonLin ? 1.8 : 1.1) : 0;
+
+    // 8. Alarms
+    if (s.faults.epo) s.alarms.push('CRITICAL: EPO ACTIVATED');
+    if (s.faults.mainsAFailure) s.alarms.push('TRAIN-A UTILITY FAILURE');
+    if (s.faults.mainsBFailure) s.alarms.push('TRAIN-B UTILITY FAILURE');
+    if (s.faults.bypassFailure) s.alarms.push('BYPASS SUPPLY FAILURE');
+    if (s.faults.dcBusAShortCircuit) s.alarms.push('CRITICAL: DC BUS-A SHORT - Q1A/QF1A TRIPPED');
+    if (s.faults.dcBusBShortCircuit) s.alarms.push('CRITICAL: DC BUS-B SHORT - Q1B/QF1B TRIPPED');
+    if (s.faults.busAShortCircuit) s.alarms.push('CRITICAL: ACDB-A SHORT - Q4A/FEEDERS TRIPPED');
+    if (s.faults.busBShortCircuit) s.alarms.push('CRITICAL: ACDB-B SHORT - Q4B/FEEDERS TRIPPED');
+    if (s.faults.dstsFault) s.alarms.push('CRITICAL: DSTS-1 FAULT - FIELD INSTRUMENTS LOST');
+    if (s.faults.batteryFault) s.alarms.push('BATTERY STRING FAULT');
+    if (s.faults.dcLinkCapacitorFailure) s.alarms.push('DC LINK CAPACITOR RIPPLE ALARM');
+    if (s.faults.groundFault) s.alarms.push('GROUND FAULT DETECTED (IEEE 142)');
+    if (s.faults.syncDrift) s.alarms.push('BUS-A SYNC DRIFT - DSTS TRANSFER BLOCKED');
+    if (!s.loads.dcsDualLive) s.alarms.push('CRITICAL: DCS 24V POWER LOSS');
+    if (!s.loads.fieldLive) s.alarms.push('CRITICAL: FIELD INSTRUMENTS POWER LOSS');
+    if (!s.loads.singleCordLive) s.alarms.push('ALARM: SINGLE-CORD ESSENTIAL LOAD LOST');
+
+    return s;
+};
