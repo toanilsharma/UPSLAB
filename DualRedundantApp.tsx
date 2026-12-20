@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert } from 'lucide-react';
+import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert, SlidersHorizontal } from 'lucide-react';
 import { DualSLD } from './components/DualSLD';
 import { DualDashboard } from './components/DualDashboard';
 import { DualFaceplate } from './components/DualFaceplate';
@@ -8,6 +8,7 @@ import { DualWaveforms } from './components/DualWaveforms';
 import { FaultDropdown, FaultOption } from './components/FaultDropdown';
 import { VectorDiagram } from './components/VectorDiagram';
 import { QuickReferenceCard } from './components/QuickReferenceCard';
+import { MobileNav, MobileTab } from './components/MobileNav';
 import {
     INITIAL_DUAL_STATE,
     PROC_DUAL_DSTS_TRANSFER,
@@ -29,6 +30,7 @@ import { audioService } from './services/audioService';
 
 interface DualRedundantAppProps {
     onReturnToMenu?: () => void;
+    onSwitchMode?: (mode: 'SINGLE' | 'PARALLEL' | 'DUAL') => void;
 }
 
 const PROCEDURES: DualProcedure[] = [
@@ -38,7 +40,7 @@ const PROCEDURES: DualProcedure[] = [
     PROC_DUAL_MAINS_FAIL,
 ];
 
-const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) => {
+const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const [state, setState] = useState<DualSimulationState>(INITIAL_DUAL_STATE);
     const [activeProcedure, setActiveProcedure] = useState<DualProcedure | null>(null);
     const [stepIndex, setStepIndex] = useState(0);
@@ -47,6 +49,16 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
     const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
     const [logs, setLogs] = useState<DualLogEntry[]>([]);
     const [showQuickRef, setShowQuickRef] = useState(false);
+    const [showLab, setShowLab] = useState(false);
+    const [autoMode, setAutoMode] = useState(true);
+    const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+    const [mobileTab, setMobileTab] = useState<MobileTab>('SLD');
+
+    useEffect(() => {
+        const onResize = () => setIsMobile(window.innerWidth < 768);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
     const [muted, setMuted] = useState(false);
     const [alarmsAcked, setAlarmsAcked] = useState(false);
     const [epoArmed, setEpoArmed] = useState(false);
@@ -93,6 +105,14 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
         audioService.play('button_click');
         if (target === 'dsts') {
             if (action === 'TRANSFER' && (value === 'A' || value === 'B')) {
+                const currentAlive = state.dsts.selectedSource === 'A'
+                    ? (state.voltages.busA > 90 && state.breakers[DualBreakerId.CB_DSTS_A])
+                    : (state.voltages.busB > 90 && state.breakers[DualBreakerId.CB_DSTS_B]);
+                if (currentAlive && state.dsts.syncError > 5) {
+                    audioService.play('alarm_warning');
+                    addLog(`BLOCKED DSTS-1 (ANSI 25): Bus A ↔ Bus B sync error ${state.dsts.syncError.toFixed(1)}° > 5°`, 'ERROR');
+                    return;
+                }
                 setState(prev => ({
                     ...prev,
                     dsts: {
@@ -199,6 +219,30 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
             onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dcBusAShortCircuit: !s.faults.dcBusAShortCircuit } })),
         },
         {
+            id: 'dcBusBShortCircuit',
+            label: 'DC Bus-B Short',
+            detail: 'Trips Q1-B & QF1-B',
+            category: 'SHORT',
+            active: state.faults.dcBusBShortCircuit,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dcBusBShortCircuit: !s.faults.dcBusBShortCircuit } })),
+        },
+        {
+            id: 'fieldShortCircuit',
+            label: 'Field Branch Short',
+            detail: 'Selective trip CB-FLD only',
+            category: 'SHORT',
+            active: Boolean(state.faults.fieldShortCircuit),
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, fieldShortCircuit: !s.faults.fieldShortCircuit } })),
+        },
+        {
+            id: 'dcsShortCircuit',
+            label: 'DCS Branch Short',
+            detail: 'Selective trip CB-DCS-A/B',
+            category: 'SHORT',
+            active: Boolean(state.faults.dcsShortCircuit),
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, dcsShortCircuit: !s.faults.dcsShortCircuit } })),
+        },
+        {
             id: 'dstsFault',
             label: 'DSTS-1 Fault',
             detail: 'Field Instruments power loss',
@@ -221,6 +265,22 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
             category: 'POWER',
             active: state.faults.trainAInvFault,
             onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainAInvFault: !s.faults.trainAInvFault } })),
+        },
+        {
+            id: 'trainBRectFault',
+            label: 'Train-B Rectifier Fault',
+            detail: 'Train-B DC to Battery',
+            category: 'POWER',
+            active: state.faults.trainBRectFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainBRectFault: !s.faults.trainBRectFault } })),
+        },
+        {
+            id: 'trainBInvFault',
+            label: 'Train-B Inverter Fault',
+            detail: 'STS-B transfers to Bypass',
+            category: 'POWER',
+            active: state.faults.trainBInvFault,
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainBInvFault: !s.faults.trainBInvFault } })),
         },
         {
             id: 'batteryFault',
@@ -265,9 +325,25 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
     ];
 
     return (
-        <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-200 font-sans selection:bg-cyan-500/30">
+        <div className={`flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-200 font-sans selection:bg-cyan-500/30 ${isMobile ? 'pt-12 pb-16' : ''}`}>
+            {isMobile && (
+                <div className="fixed top-0 left-0 right-0 h-12 bg-gradient-to-r from-slate-800 via-[#15233b] to-slate-800 border-b border-cyan-400/50 px-3 flex items-center justify-between z-50">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-black italic text-white">SafeOps <span className="text-cyan-400">2N</span></span>
+                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+                            DSTS: {state.dsts.selectedSource}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <button onClick={onReturnToMenu} className="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-[10px] font-bold text-white">HOME</button>
+                        <button onClick={() => selectProcedure('')} className="px-2 py-1 rounded bg-emerald-700 border border-emerald-400/60 text-[10px] font-bold text-white">RESET</button>
+                    </div>
+                </div>
+            )}
+
             <div className="flex-1 flex flex-col min-w-0">
                 {/* DISTINCT STEEL-NAVY TOP SCADA HEADER */}
+                {!isMobile && (
                 <div className="flex-none flex flex-col bg-gradient-to-r from-slate-800 via-[#15233b] to-slate-800 border-b-2 border-cyan-400/50 shadow-[0_4px_16px_rgba(0,0,0,0.45)] z-10">
                     <div className="h-11 px-3 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 shrink-0">
@@ -275,8 +351,14 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                                 <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">
                                     SafeOps <span className="text-cyan-400">UPS</span>
                                 </h1>
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-400/60">2N DUAL</span>
                             </div>
+                            {onSwitchMode && (
+                                <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
+                                    <button onClick={() => onSwitchMode('SINGLE')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">SINGLE</button>
+                                    <button onClick={() => onSwitchMode('PARALLEL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">PARALLEL</button>
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">2N DUAL</span>
+                                </div>
+                            )}
                             <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
                                 state.systemMode === DualSystemMode.ONLINE_2N ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200' :
                                 state.systemMode === DualSystemMode.BATTERY_2N ? 'bg-orange-950/80 border-orange-400/70 text-orange-200 animate-pulse' :
@@ -317,6 +399,12 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                             <button onClick={() => selectProcedure('')} className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700/90 hover:bg-emerald-600 border border-emerald-400/60 rounded text-[11px] font-bold text-white">
                                 <RotateCcw size={13} /> <span className="hidden xl:inline">RESET</span>
                             </button>
+                            <button onClick={() => setAutoMode(a => !a)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold ${autoMode ? 'bg-cyan-700/90 border-cyan-400/70 text-white' : 'bg-slate-800 border-slate-600 text-slate-200'}`}>
+                                <Zap size={13} /> <span>{autoMode ? 'AUTO' : 'MANUAL'}</span>
+                            </button>
+                            <button onClick={() => setShowLab(l => !l)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold ${showLab ? 'bg-purple-700 border-purple-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-100'}`}>
+                                <SlidersHorizontal size={13} /> <span className="hidden lg:inline">LAB</span>
+                            </button>
                             <button onClick={() => setShowQuickRef(r => !r)} className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-bold ${showQuickRef ? 'bg-cyan-600 border-cyan-300 text-white' : 'bg-slate-800 border-slate-600 text-slate-100'}`}>
                                 <BookOpen size={13} /> <span className="hidden lg:inline">REF</span>
                             </button>
@@ -349,8 +437,73 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                         </div>
                     </div>
                 </div>
+                )}
 
-                {/* MAIN WORKSPACE: LHS TELEMETRY + SLD + BOTTOM DOCK */}
+                {/* MAIN WORKSPACE: MOBILE TABS OR DESKTOP LHS + SLD + DOCK */}
+                {isMobile ? (
+                    <div className="flex-1 overflow-auto">
+                        {mobileTab === 'SLD' && (
+                            <div className="h-full relative bg-slate-950 overflow-hidden">
+                                <DualSLD
+                                    state={state}
+                                    onBreakerToggle={toggleBreaker}
+                                    onComponentClick={setSelectedComp}
+                                    blockedBreakerId={blockedBreakerId}
+                                    highlightTarget={activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
+                                />
+                            </div>
+                        )}
+                        {mobileTab === 'METRICS' && (
+                            <div className="p-3 space-y-3">
+                                <DualDashboard state={state} />
+                                <div className="h-44 rounded-xl overflow-hidden border border-slate-800">
+                                    <DualWaveforms state={state} />
+                                </div>
+                            </div>
+                        )}
+                        {mobileTab === 'LOGS' && (
+                            <div className="p-3 space-y-3">
+                                <div className="bg-slate-900 rounded-xl p-3 border border-slate-800 h-56 overflow-auto font-mono text-[10px] space-y-1">
+                                    {logs.map(l => (
+                                        <div key={l.id} className="flex gap-2 text-slate-300">
+                                            <span className="text-slate-500">{l.timestamp}</span>
+                                            <span className={l.type === 'ALARM' || l.type === 'ERROR' ? 'text-red-400 font-bold' : 'text-cyan-300'}>{l.message}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="bg-slate-900 rounded-xl p-3 border border-slate-800 h-44">
+                                    <VectorDiagram
+                                        inverterPhase={state.voltages.busAPhase}
+                                        bypassPhase={state.voltages.busBPhase}
+                                        syncStatus={state.dsts.syncStatus}
+                                        inverterFreq={state.frequencies.busA}
+                                        bypassFreq={state.frequencies.busB}
+                                        inverterVolt={state.voltages.busA}
+                                        bypassVolt={state.voltages.busB}
+                                        hideTabs
+                                    />
+                                </div>
+                            </div>
+                        )}
+                        {mobileTab === 'PROCEDURES' && (
+                            <div className="p-2">
+                                <DualProcedurePanel
+                                    procedure={activeProcedure}
+                                    currentStepIndex={stepIndex}
+                                    state={state}
+                                    onNextStep={() => {
+                                        if (!activeProcedure) return;
+                                        if (stepIndex < activeProcedure.steps.length - 1) setStepIndex(i => i + 1);
+                                        else setProcedureCompleted(true);
+                                    }}
+                                    onSelectProcedure={selectProcedure}
+                                    completed={procedureCompleted}
+                                    procedures={PROCEDURES}
+                                />
+                            </div>
+                        )}
+                    </div>
+                ) : (
                 <div className="flex-1 flex min-h-0">
                     <div className="w-36 flex-none bg-slate-900/95 border-r border-slate-800">
                         <DualDashboard
@@ -438,6 +591,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                                                         bypassFreq={syncMode === 'BUS_AB' ? state.frequencies.busB : state.frequencies.utilityA}
                                                         inverterVolt={syncMode === 'B_BYP' ? state.voltages.busB : state.voltages.busA}
                                                         bypassVolt={syncMode === 'BUS_AB' ? state.voltages.busB : 110}
+                                                        hideTabs
                                                     />
                                                 </div>
                                             </div>
@@ -448,9 +602,11 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                         </div>
                     </div>
                 </div>
+                )}
             </div>
 
             {/* RIGHT COLUMN: 2N SOP DRAWER */}
+            {!isMobile && (
             <div className={`${sopCollapsed ? 'w-10' : 'w-[272px]'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
                 <button
                     onClick={() => setSopCollapsed(c => !c)}
@@ -478,6 +634,45 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu }) =
                     />
                 )}
             </div>
+            )}
+
+            {isMobile && <MobileNav activeTab={mobileTab} onTabChange={setMobileTab} />}
+
+            {showLab && (
+                <div className="absolute top-12 right-4 z-50 bg-slate-900/95 border border-purple-500/60 p-3.5 rounded-lg shadow-2xl w-72 backdrop-blur-md space-y-3">
+                    <div className="flex justify-between items-center border-b border-slate-800 pb-1.5">
+                        <span className="text-xs font-black uppercase tracking-wider text-purple-300">2N Plant &amp; Load Lab</span>
+                        <button onClick={() => setShowLab(false)} className="text-slate-400 hover:text-white text-xs">✕</button>
+                    </div>
+                    <div>
+                        <div className="flex justify-between text-[10px] font-bold text-slate-200 mb-1">
+                            <span>PLANT LOAD SCALE</span>
+                            <span className={state.controls.loadScalePct > 105 ? 'text-red-400 font-black' : 'text-cyan-300'}>{state.controls.loadScalePct}%</span>
+                        </div>
+                        <input
+                            type="range"
+                            min={20}
+                            max={130}
+                            step={5}
+                            value={state.controls.loadScalePct}
+                            onChange={(e) => setState(s => ({ ...s, controls: { ...s.controls, loadScalePct: Number(e.target.value) } }))}
+                            className="w-full accent-cyan-400"
+                        />
+                    </div>
+                    <button
+                        onClick={() => setState(s => ({ ...s, controls: { ...s.controls, nonLinearLoad: !s.controls.nonLinearLoad } }))}
+                        className={`w-full text-left text-xs p-2 rounded border font-bold ${state.controls.nonLinearLoad ? 'bg-amber-900/50 border-amber-500 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                    >
+                        Non-Linear IT Harmonics: {state.controls.nonLinearLoad ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                        onClick={() => setState(s => ({ ...s, controls: { ...s.controls, gensetMode: !s.controls.gensetMode } }))}
+                        className={`w-full text-left text-xs p-2 rounded border font-bold ${state.controls.gensetMode ? 'bg-cyan-900/50 border-cyan-500 text-cyan-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                    >
+                        Diesel Genset Supply: {state.controls.gensetMode ? 'ON' : 'OFF'}
+                    </button>
+                </div>
+            )}
 
             <DualFaceplate componentId={selectedComp} state={state} onClose={() => setSelectedComp(null)} onAction={handleComponentAction} />
             {showQuickRef && <QuickReferenceCard onClose={() => setShowQuickRef(false)} />}

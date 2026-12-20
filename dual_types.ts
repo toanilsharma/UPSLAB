@@ -23,6 +23,7 @@ export enum DualBreakerId {
     CB_DCS_B = 'CB_DCS_B',       // ACDB-B -> DCS PSU-B
     CB_DSTS_A = 'CB_DSTS_A',     // ACDB-A -> Downstream STS Feed A
     CB_DSTS_B = 'CB_DSTS_B',     // ACDB-B -> Downstream STS Feed B
+    CB_DSTS_MBP = 'CB_DSTS_MBP', // DSTS-1 Wrap-Around Maintenance Bypass (Bus A)
     CB_FIELD = 'CB_FIELD',       // DSTS-1 -> Field Instruments / Transmitters
     CB_SINGLE = 'CB_SINGLE',     // ACDB-A -> Single-Cord Essential Load
 }
@@ -79,6 +80,8 @@ export interface DualSimulationState {
         dcsDualLive: boolean;
         dcsPsuA: boolean;
         dcsPsuB: boolean;
+        dcsPsuAAmps?: number;
+        dcsPsuBAmps?: number;
         dcs24VBus: number;
         dcsKW: number;
         fieldLive: boolean;
@@ -106,6 +109,8 @@ export interface DualSimulationState {
         dcBusBShortCircuit: boolean;
         busAShortCircuit: boolean;
         busBShortCircuit: boolean;
+        fieldShortCircuit?: boolean;
+        dcsShortCircuit?: boolean;
         dstsFault: boolean;
         batteryFault: boolean;
         dcLinkCapacitorFailure: boolean;

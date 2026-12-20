@@ -2,63 +2,62 @@ import React, { useMemo } from 'react';
 import { DualSimulationState } from '../dual_types';
 
 export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state }) => {
+    const nonLin = Boolean(state.controls?.nonLinearLoad);
     const { busAPath, busBPath, dstsPath } = useMemo(() => {
         const ptsA: string[] = [];
         const ptsB: string[] = [];
         const ptsD: string[] = [];
-        const w = 240;
-        const h = 64;
+        const w = 220;
+        const h = 56;
         const mid = h / 2;
-        const ampA = state.voltages.busA > 50 ? 22 : 0;
-        const ampB = state.voltages.busB > 50 ? 22 : 0;
-        const ampD = state.dsts.outputVolts > 50 ? 22 : 0;
+        const ampA = state.voltages.busA > 50 ? 20 : 0;
+        const ampB = state.voltages.busB > 50 ? 20 : 0;
+        const ampD = state.dsts.outputVolts > 50 ? 20 : 0;
         const pA = (state.voltages.busAPhase * Math.PI) / 180;
         const pB = (state.voltages.busBPhase * Math.PI) / 180;
         const pD = state.dsts.selectedSource === 'A' ? pA : pB;
+        const harm = nonLin ? 0.08 : 0.02;
 
         for (let x = 0; x <= w; x += 4) {
             const t = (x / w) * Math.PI * 4;
-            ptsA.push(`${x === 0 ? 'M' : 'L'}${x},${(mid - Math.sin(t + pA) * ampA).toFixed(1)}`);
-            ptsB.push(`${x === 0 ? 'M' : 'L'}${x},${(mid - Math.sin(t + pB) * ampB).toFixed(1)}`);
-            ptsD.push(`${x === 0 ? 'M' : 'L'}${x},${(mid - Math.sin(t + pD) * ampD).toFixed(1)}`);
+            const yA = mid - (Math.sin(t + pA) + harm * Math.sin(5 * (t + pA))) * ampA;
+            const yB = mid - (Math.sin(t + pB) + harm * Math.sin(5 * (t + pB))) * ampB;
+            const yD = mid - (Math.sin(t + pD) + harm * Math.sin(5 * (t + pD))) * ampD;
+            ptsA.push(`${x === 0 ? 'M' : 'L'}${x},${yA.toFixed(1)}`);
+            ptsB.push(`${x === 0 ? 'M' : 'L'}${x},${yB.toFixed(1)}`);
+            ptsD.push(`${x === 0 ? 'M' : 'L'}${x},${yD.toFixed(1)}`);
         }
         return { busAPath: ptsA.join(' '), busBPath: ptsB.join(' '), dstsPath: ptsD.join(' ') };
-    }, [state.voltages.busA, state.voltages.busB, state.voltages.busAPhase, state.voltages.busBPhase, state.dsts.outputVolts, state.dsts.selectedSource]);
+    }, [state.voltages.busA, state.voltages.busB, state.voltages.busAPhase, state.voltages.busBPhase, state.dsts.outputVolts, state.dsts.selectedSource, nonLin]);
 
     return (
-        <div className="h-full w-full flex flex-col justify-center px-3 py-1.5 bg-slate-950/60">
+        <div className="h-full w-full flex flex-col justify-center px-3 py-1.5 bg-slate-950/90">
             <div className="flex items-center justify-between text-[9px] font-mono mb-1">
-                <span className="text-cyan-300 font-bold">2N POWER ANALYZER (ACDB-A / ACDB-B / DSTS-1)</span>
-                <span className="text-slate-300">SYNC ΔΦ: {state.dsts.syncError.toFixed(1)}°</span>
+                <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="text-slate-100 font-black tracking-wider uppercase">SYSTEM POWER ANALYZER (2N)</span>
+                </div>
+                <span className="text-slate-300">500ms/div · THD {state.thd.toFixed(1)}% · ΔΦ {state.dsts.syncError.toFixed(1)}°</span>
             </div>
             <div className="grid grid-cols-3 gap-2 flex-1 min-h-0">
-                <div className="bg-slate-900 border border-slate-800 rounded p-1 flex flex-col">
-                    <div className="flex justify-between text-[8px] font-mono text-cyan-300">
-                        <span>ACDB-A</span>
-                        <span>{state.voltages.busA.toFixed(0)}V</span>
+                {[
+                    { title: 'ACDB-A', v: state.voltages.busA, f: state.frequencies.busA, thd: state.trains.trainA.inverter.thd || state.thd, path: busAPath, stroke: '#22d3ee', txt: 'text-cyan-300' },
+                    { title: 'ACDB-B', v: state.voltages.busB, f: state.frequencies.busB, thd: state.trains.trainB.inverter.thd || state.thd, path: busBPath, stroke: '#34d399', txt: 'text-emerald-300' },
+                    { title: `DSTS-1 (${state.dsts.selectedSource})`, v: state.dsts.outputVolts, f: state.dsts.selectedSource === 'A' ? state.frequencies.busA : state.frequencies.busB, thd: state.thd, path: dstsPath, stroke: '#fbbf24', txt: 'text-amber-300' },
+                ].map(ch => (
+                    <div key={ch.title} className="bg-[#040914] border border-slate-800 rounded p-1.5 flex flex-col relative overflow-hidden">
+                        <div className="flex justify-between text-[8px] font-mono font-bold z-10">
+                            <span className={ch.txt}>{ch.title}</span>
+                            <span className="text-white">{ch.v.toFixed(0)}V · {ch.f.toFixed(1)}Hz</span>
+                        </div>
+                        <div className="text-[7px] font-mono text-slate-400 text-right z-10">THD {ch.thd.toFixed(1)}%</div>
+                        <svg viewBox="0 0 220 56" className="w-full flex-1">
+                            <line x1="0" y1="28" x2="220" y2="28" stroke="#1e293b" strokeWidth="0.8" strokeDasharray="3 3" />
+                            <line x1="110" y1="0" x2="110" y2="56" stroke="#1e293b" strokeWidth="0.8" strokeDasharray="3 3" />
+                            <path d={ch.path} fill="none" stroke={ch.stroke} strokeWidth="1.8" />
+                        </svg>
                     </div>
-                    <svg viewBox="0 0 240 64" className="w-full flex-1">
-                        <path d={busAPath} fill="none" stroke="#22d3ee" strokeWidth="2" />
-                    </svg>
-                </div>
-                <div className="bg-slate-900 border border-slate-800 rounded p-1 flex flex-col">
-                    <div className="flex justify-between text-[8px] font-mono text-emerald-300">
-                        <span>ACDB-B</span>
-                        <span>{state.voltages.busB.toFixed(0)}V</span>
-                    </div>
-                    <svg viewBox="0 0 240 64" className="w-full flex-1">
-                        <path d={busBPath} fill="none" stroke="#34d399" strokeWidth="2" />
-                    </svg>
-                </div>
-                <div className="bg-slate-900 border border-slate-800 rounded p-1 flex flex-col">
-                    <div className="flex justify-between text-[8px] font-mono text-amber-300">
-                        <span>DSTS-1 ({state.dsts.selectedSource})</span>
-                        <span>{state.dsts.outputVolts.toFixed(0)}V</span>
-                    </div>
-                    <svg viewBox="0 0 240 64" className="w-full flex-1">
-                        <path d={dstsPath} fill="none" stroke="#fbbf24" strokeWidth="2" />
-                    </svg>
-                </div>
+                ))}
             </div>
         </div>
     );

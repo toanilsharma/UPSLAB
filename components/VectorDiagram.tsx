@@ -15,6 +15,7 @@ interface VectorDiagramProps {
     utilityVolt?: number;
     m1Volt?: number;
     m2Volt?: number;
+    hideTabs?: boolean;
 }
 
 type SyncPair = 'INV_BYP' | 'MAINS_BYP' | 'M1_M2';
@@ -31,6 +32,7 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
     utilityVolt = 415,
     m1Volt = 110,
     m2Volt = 110,
+    hideTabs = false,
 }) => {
     const [pair, setPair] = useState<SyncPair>(isParallel ? 'M1_M2' : 'INV_BYP');
 
@@ -196,6 +198,7 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
             <div className="flex-1 min-w-0 flex flex-col justify-between h-full py-0.5">
                 {/* Header & Pair Selector Pills */}
                 <div className="flex items-center justify-between gap-2">
+                    {!hideTabs ? (
                     <div className="flex items-center gap-1">
                         {isParallel ? (
                             <>
@@ -235,6 +238,9 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
                             </>
                         )}
                     </div>
+                    ) : (
+                        <span className="text-[9px] font-mono font-bold text-cyan-300 uppercase tracking-wider">ANSI-25 SYNC MONITOR</span>
+                    )}
 
                     <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/70 shrink-0">
                         <StatusIcon size={11} style={{ color: statusColors[computedStatus] }} />

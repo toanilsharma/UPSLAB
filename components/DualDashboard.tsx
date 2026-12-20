@@ -42,14 +42,22 @@ export const DualDashboard = ({ state, vertical = false, faultSlot }: { state: D
 
                 <div className="flex flex-col bg-slate-950/80 border border-slate-700/80 rounded px-1.5 py-1">
                     <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase">
+                        <span>BATT A</span>
+                        <span className={`font-mono font-black ${state.trains.trainA.battery.chargeLevel > 25 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            {state.trains.trainA.battery.chargeLevel.toFixed(0)}%
+                        </span>
+                    </div>
+                    <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase mt-0.5">
+                        <span>BATT B</span>
+                        <span className={`font-mono font-black ${state.trains.trainB.battery.chargeLevel > 25 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            {state.trains.trainB.battery.chargeLevel.toFixed(0)}%
+                        </span>
+                    </div>
+                    <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase mt-0.5">
                         <span>DCS 24V</span>
                         <span className={`font-mono font-black ${state.loads.dcsDualLive ? 'text-emerald-400' : 'text-red-400'}`}>
                             {state.loads.dcs24VBus.toFixed(1)}V
                         </span>
-                    </div>
-                    <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase mt-0.5">
-                        <span>DSTS Src</span>
-                        <span className="font-mono font-black text-cyan-300">BUS {state.dsts.selectedSource}</span>
                     </div>
                     <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase mt-0.5">
                         <span>LOAD</span>

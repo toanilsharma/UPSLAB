@@ -21,9 +21,10 @@ import { achievementService, Achievement } from './services/achievementService';
 
 interface AppProps {
     onReturnToMenu?: () => void;
+    onSwitchMode?: (mode: 'SINGLE' | 'PARALLEL' | 'DUAL') => void;
 }
 
-const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
+const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const [booted, setBooted] = useState(true);
     const [state, setState] = useState<SimulationState>(INITIAL_STATE);
     const [activeProcedure, setActiveProcedure] = useState<Procedure | null>(null);
@@ -428,8 +429,14 @@ const App: React.FC<AppProps> = ({ onReturnToMenu }) => {
                                     <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">
                                         SafeOps <span className="text-cyan-400">UPS</span>
                                     </h1>
-                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-white border border-cyan-500/40">SINGLE</span>
                                 </div>
+                                {onSwitchMode && (
+                                    <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
+                                        <span className="px-1.5 py-0.5 rounded bg-cyan-600 text-white">SINGLE</span>
+                                        <button onClick={() => onSwitchMode('PARALLEL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">PARALLEL</button>
+                                        <button onClick={() => onSwitchMode('DUAL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">2N DUAL</button>
+                                    </div>
+                                )}
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
                                     state.upsMode === UPSMode.ONLINE ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200' :
                                     state.upsMode === UPSMode.BATTERY_MODE ? 'bg-orange-950/80 border-orange-400/70 text-orange-200 animate-pulse' :

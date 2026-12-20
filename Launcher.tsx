@@ -131,21 +131,21 @@ const Launcher = () => {
     if (mode === 'SINGLE') {
         return (
             <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-cyan-400 font-mono text-sm">LOADING SINGLE MODULE SIMULATOR...</div>}>
-                <App onReturnToMenu={() => setMode('SELECT')} />
+                <App onReturnToMenu={() => setMode('SELECT')} onSwitchMode={(m) => setMode(m)} />
             </Suspense>
         );
     }
     if (mode === 'PARALLEL') {
         return (
             <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-cyan-400 font-mono text-sm">LOADING PARALLEL SYSTEM SIMULATOR...</div>}>
-                <ParallelApp onReturnToMenu={() => setMode('SELECT')} />
+                <ParallelApp onReturnToMenu={() => setMode('SELECT')} onSwitchMode={(m) => setMode(m)} />
             </Suspense>
         );
     }
     if (mode === 'DUAL') {
         return (
             <Suspense fallback={<div className="flex h-screen w-screen bg-[#020617] items-center justify-center text-emerald-400 font-mono text-sm">LOADING 2N DUAL REDUNDANT SIMULATOR...</div>}>
-                <DualRedundantApp onReturnToMenu={() => setMode('SELECT')} />
+                <DualRedundantApp onReturnToMenu={() => setMode('SELECT')} onSwitchMode={(m) => setMode(m)} />
             </Suspense>
         );
     }
@@ -332,34 +332,65 @@ const Launcher = () => {
 
                 {/* OPTION 3: DUAL REDUNDANT (2N A+B + DSTS + DCS/FIELD) */}
                 <motion.div
+                    className="flex-1 relative group cursor-pointer border-l border-white/5 overflow-hidden"
                     onHoverStart={() => setHoveredCard('DUAL')}
                     onHoverEnd={() => setHoveredCard(null)}
                     onClick={() => setMode('DUAL')}
                     animate={{
-                        flex: hoveredCard === 'DUAL' ? 1.5 : hoveredCard ? 0.75 : 1,
-                        borderColor: hoveredCard === 'DUAL' ? 'rgba(16, 185, 129, 0.6)' : 'rgba(255, 255, 255, 0.05)'
+                        flex: hoveredCard === 'DUAL' ? 1.5 : hoveredCard ? 0.8 : 1,
+                        backgroundColor: hoveredCard === 'DUAL' ? 'rgba(16, 185, 129, 0.05)' : 'transparent'
                     }}
-                    transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative flex-1 bg-gradient-to-br from-slate-900/40 to-slate-950/80 border-l border-white/5 cursor-pointer group overflow-hidden flex flex-col justify-end p-6 md:p-10 z-10 backdrop-blur-sm"
+                    transition={{ duration: 0.4, ease: "easeInOut" }}
                 >
-                    <div className="relative z-10 max-w-md">
-                        <div className="text-[10px] font-black tracking-[0.25em] text-emerald-400 uppercase mb-2">
-                            2N (A+B) · Process Plant Distribution
-                        </div>
-                        <h2 className="text-3xl md:text-4xl font-black text-white italic tracking-tighter mb-2 group-hover:text-emerald-300 transition-colors">
-                            DUAL REDUNDANT
-                        </h2>
-                        <p className="text-slate-300 text-xs leading-relaxed mb-4">
-                            Independent UPS-A &amp; UPS-B trains feeding ACDB-A/B, Dual-PSU DCS (24V), Downstream Static Switch (DSTS-1), and Field Instruments.
-                        </p>
-                        <div className="flex gap-2 mb-3">
-                            <StatBadge label="Topology" value="2N A+B" />
-                            <StatBadge label="DSTS-1" value="<4ms" />
-                            <StatBadge label="Loads" value="DCS+Field" />
-                        </div>
-                        <button className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-3 group-hover:gap-6 transition-all w-fit">
-                            Enter System <span className="text-lg">→</span>
-                        </button>
+                    <div className="absolute inset-0 bg-gradient-to-b from-transparent to-emerald-950/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    <GlowingOrb color="cyan" x="50%" y="40%" size={600} />
+
+                    <div className="relative h-full flex flex-col justify-center px-8 md:px-14 max-w-3xl mx-auto py-4">
+                        <motion.div
+                            initial={{ opacity: 0, y: 20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.4 }}
+                            className="mb-2"
+                        >
+                            <span className="inline-block px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[9px] font-black tracking-widest uppercase mb-1">
+                                Level 3
+                            </span>
+                            <h2 className="text-3xl md:text-4xl font-black text-white italic tracking-tighter mb-1 group-hover:text-emerald-100 transition-colors">
+                                Dual <span className="text-emerald-400">Redundant</span>
+                            </h2>
+                            <p className="text-slate-400 text-xs font-medium max-w-md leading-snug group-hover:text-slate-300 transition-colors">
+                                Independent 2N (A+B) UPS trains feeding ACDB-A/B, Dual-PSU DCS (24V), Downstream Static Switch (DSTS-1), and Field Instruments.
+                            </p>
+                        </motion.div>
+
+                        <motion.div
+                            animate={{
+                                height: 'auto',
+                                opacity: hoveredCard === 'DUAL' ? 1 : 0.7,
+                                y: hoveredCard === 'DUAL' ? 0 : 10
+                            }}
+                            className="space-y-2"
+                        >
+                            <div className="flex gap-2 mb-2">
+                                <StatBadge label="Topology" value="2N A+B" />
+                                <StatBadge label="DSTS-1" value="< 4 ms" />
+                                <StatBadge label="Loads" value="DCS + Field" />
+                            </div>
+
+                            <FeatureList
+                                color="emerald"
+                                items={[
+                                    "Dual ACDB-A & ACDB-B Switchgear",
+                                    "Downstream Static Switch (DSTS-1)",
+                                    "Dual-PSU DCS / SIS 24V DC Cabinets",
+                                    "Field Instruments & Single-Cord Demo"
+                                ]}
+                            />
+
+                            <button className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-3 group-hover:gap-6 transition-all w-fit">
+                                Enter System <span className="text-lg">→</span>
+                            </button>
+                        </motion.div>
                     </div>
                 </motion.div>
 

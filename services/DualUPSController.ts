@@ -19,6 +19,12 @@ export class DualUPSController {
         if (isClosing && state.faults.busBShortCircuit && (breakerId === DualBreakerId.Q4_B || breakerId === DualBreakerId.Q3_B)) {
             return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close Train B output onto active ACDB-B Short Circuit.' };
         }
+        if (isClosing && state.faults.fieldShortCircuit && breakerId === DualBreakerId.CB_FIELD) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close CB-FIELD onto active Field Branch Short Circuit.' };
+        }
+        if (isClosing && state.faults.dcsShortCircuit && (breakerId === DualBreakerId.CB_DCS_A || breakerId === DualBreakerId.CB_DCS_B)) {
+            return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close CB-DCS onto active DCS Branch Short Circuit.' };
+        }
 
         // Mechanical Maintenance Bypass Interlock (STS must be in BYPASS before closing Q3)
         if (isClosing && breakerId === DualBreakerId.Q3_A && state.trains.trainA.staticSwitch.mode !== 'BYPASS') {
@@ -26,6 +32,9 @@ export class DualUPSController {
         }
         if (isClosing && breakerId === DualBreakerId.Q3_B && state.trains.trainB.staticSwitch.mode !== 'BYPASS') {
             return { allowed: false, reason: 'MECHANICAL INTERLOCK: STS-B must be in BYPASS before closing Q3-B.' };
+        }
+        if (isClosing && breakerId === DualBreakerId.CB_DSTS_MBP && state.dsts.selectedSource !== 'A') {
+            return { allowed: false, reason: 'INTERLOCK (ANSI 25): DSTS-1 must be on BUS A before closing DSTS Maintenance Bypass.' };
         }
 
         // QF1 Battery pre-charge check (Rectifier must be NORMAL and DC >= 200V)
@@ -91,6 +100,37 @@ export class DualUPSController {
         }
         if (s.breakers[DualBreakerId.QF1_B] && (s.trains.trainB.battery.chargeLevel <= 0 || (s.trains.trainB.battery.current < -0.5 && s.trains.trainB.battery.voltage <= 155))) {
             s.breakers[DualBreakerId.QF1_B] = false;
+        }
+
+        // IEC 62040-3 Inverse-Time Overload Curve (Train A & Train B)
+        const maxTrainLoad = Math.max(
+            s.trains.trainA.staticSwitch.mode === 'INVERTER' ? s.trains.trainA.inverter.loadPct : 0,
+            s.trains.trainB.staticSwitch.mode === 'INVERTER' ? s.trains.trainB.inverter.loadPct : 0
+        );
+        if (maxTrainLoad > 105) {
+            const maxSec = maxTrainLoad > 150 ? 0 : maxTrainLoad > 125 ? 10 : 30;
+            s.overloadTimer = s.overloadTimer === undefined ? maxSec : Math.max(0, Math.min(s.overloadTimer, maxSec) - 0.2);
+            if (s.overloadTimer <= 0) {
+                s.overloadTimer = undefined;
+                if (s.trains.trainA.inverter.loadPct > 105) {
+                    if (s.voltages.bypassAInput > 400 && s.breakers[DualBreakerId.Q2_A]) {
+                        s.trains.trainA.staticSwitch.mode = 'BYPASS';
+                        s.trains.trainA.staticSwitch.forceBypass = true;
+                    } else {
+                        s.trains.trainA.inverter.status = ComponentStatus.FAULT;
+                    }
+                }
+                if (s.trains.trainB.inverter.loadPct > 105) {
+                    if (s.voltages.bypassBInput > 400 && s.breakers[DualBreakerId.Q2_B]) {
+                        s.trains.trainB.staticSwitch.mode = 'BYPASS';
+                        s.trains.trainB.staticSwitch.forceBypass = true;
+                    } else {
+                        s.trains.trainB.inverter.status = ComponentStatus.FAULT;
+                    }
+                }
+            }
+        } else {
+            s.overloadTimer = undefined;
         }
 
         // Determine high-level 2N System Mode

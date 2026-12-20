@@ -13,6 +13,12 @@ function calcRi(chargePct: number, temp: number): number {
     return baseRi * chargeFactor * tempFactor;
 }
 
+function calcPeukertCapacity(nominalAh: number, peukertExp: number, dischargeAmps: number): number {
+    if (dischargeAmps <= 0) return nominalAh;
+    const nominalRate = nominalAh / 10; // C/10
+    return nominalAh * Math.pow(nominalRate / dischargeAmps, peukertExp - 1);
+}
+
 function processTrain(
     trainIn: UPSModuleState,
     utilityV: number,
@@ -222,16 +228,18 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.breakers[DualBreakerId.QF1_B] = false;
     }
 
-    // Phase & Sync
+    // Phase & Proportional PLL Sync Tracking
     s.voltages.bypassPhase = normDeg(s.voltages.bypassPhase + VISUAL_ROT_DEG + (s.frequencies.utilityA - 50) * 360 * dt);
     if (s.faults.syncDrift) {
         s.frequencies.busA = 50.0 + Math.sin(now / 3000) * 2.5;
         s.voltages.busAPhase = normDeg(s.voltages.busAPhase + VISUAL_ROT_DEG + (s.frequencies.busA - 50) * 360 * dt);
     } else {
-        s.frequencies.busA = s.frequencies.utilityA || 50.0;
+        const targetFreqA = s.frequencies.utilityA > 40 ? s.frequencies.utilityA : 50.0;
+        s.frequencies.busA += (targetFreqA - s.frequencies.busA) * 0.35 + (Math.random() - 0.5) * 0.01;
         s.voltages.busAPhase = normDeg(s.voltages.bypassPhase + Math.sin(now / 1100) * 0.35);
     }
-    s.frequencies.busB = s.frequencies.utilityB || 50.0;
+    const targetFreqB = s.frequencies.utilityB > 40 ? s.frequencies.utilityB : 50.0;
+    s.frequencies.busB += (targetFreqB - s.frequencies.busB) * 0.35 + (Math.random() - 0.5) * 0.01;
     s.voltages.busBPhase = normDeg(s.voltages.bypassPhase + Math.cos(now / 1200) * 0.35);
 
     const calcSyncErr = (p1: number, p2: number) => {
@@ -318,7 +326,9 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     s.dsts.syncStatus = s.dsts.syncError < 2 ? 'SYNCED' : s.dsts.syncError < 10 ? 'DRIFTING' : 'OUT_OF_SYNC';
     s.dsts.faulted = s.faults.dstsFault;
 
-    if (s.faults.dstsFault) {
+    if (s.breakers[DualBreakerId.CB_DSTS_MBP] && s.voltages.busA > 90 && !s.faults.busAShortCircuit) {
+        s.dsts.outputVolts = s.voltages.busA;
+    } else if (s.faults.dstsFault) {
         s.dsts.outputVolts = 0;
     } else {
         const prevSrc = s.dsts.selectedSource;
@@ -349,15 +359,27 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
             : (dstsFeedBLive ? s.voltages.busB : 0);
     }
 
+    // Selective Branch Short-Circuit Coordination (ANSI 50): trips only branch MCBs, keeps ACDB-A/B live
+    if (s.faults.fieldShortCircuit) {
+        s.breakers[DualBreakerId.CB_FIELD] = false;
+    }
+    if (s.faults.dcsShortCircuit) {
+        s.breakers[DualBreakerId.CB_DCS_A] = false;
+        s.breakers[DualBreakerId.CB_DCS_B] = false;
+    }
+
     // 7. Load-End Consumers (DCS Dual-PSU, Field Instruments via DSTS, Single-Cord Load)
     const loadScale = (s.controls?.loadScalePct ?? 100) / 100;
-    s.loads.dcsPsuA = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DCS_A];
-    s.loads.dcsPsuB = s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DCS_B];
+    s.loads.dcsPsuA = !s.faults.dcsShortCircuit && s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DCS_A];
+    s.loads.dcsPsuB = !s.faults.dcsShortCircuit && s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DCS_B];
     s.loads.dcsDualLive = s.loads.dcsPsuA || s.loads.dcsPsuB;
     s.loads.dcs24VBus = s.loads.dcsDualLive ? 24.1 : 0;
     s.loads.dcsKW = s.loads.dcsDualLive ? 40 * loadScale : 0;
+    const totalDcsAmps24V = s.loads.dcsDualLive ? (s.loads.dcsKW * 1000) / 24.1 : 0;
+    s.loads.dcsPsuAAmps = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? totalDcsAmps24V / 2 : totalDcsAmps24V) : 0;
+    s.loads.dcsPsuBAmps = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? totalDcsAmps24V / 2 : totalDcsAmps24V) : 0;
 
-    s.loads.fieldLive = s.dsts.outputVolts > 90 && s.breakers[DualBreakerId.CB_FIELD];
+    s.loads.fieldLive = !s.faults.fieldShortCircuit && s.dsts.outputVolts > 90 && s.breakers[DualBreakerId.CB_FIELD];
     s.loads.fieldKW = s.loads.fieldLive ? 30 * loadScale : 0;
 
     s.loads.singleCordLive = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_SINGLE];
@@ -378,22 +400,30 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         ? (s.loads.fieldKW * 1000) / (1.732 * s.dsts.outputVolts * 0.92)
         : 0;
 
-    // Train loadPct & battery discharge
+    // Train loadPct, kVA & Peukert battery discharge
     const RATED_KW = 80;
     s.trains.trainA.inverter.loadPct = s.trains.trainA.staticSwitch.mode === 'INVERTER' && s.breakers[DualBreakerId.Q4_A] && !s.breakers[DualBreakerId.Q3_A] ? (busAKW / RATED_KW) * 100 : 0;
     s.trains.trainB.inverter.loadPct = s.trains.trainB.staticSwitch.mode === 'INVERTER' && s.breakers[DualBreakerId.Q4_B] && !s.breakers[DualBreakerId.Q3_B] ? (busBKW / RATED_KW) * 100 : 0;
+    s.trains.trainA.inverter.kva = busAKW / (s.trains.trainA.inverter.pf || 0.92);
+    s.trains.trainB.inverter.kva = busBKW / (s.trains.trainB.inverter.pf || 0.92);
     s.trains.trainA.rectifier.loadPct = s.trains.trainA.inverter.loadPct;
     s.trains.trainB.rectifier.loadPct = s.trains.trainB.inverter.loadPct;
+    s.trains.trainA.rectifier.kva = s.trains.trainA.rectifier.status === ComponentStatus.NORMAL ? s.trains.trainA.inverter.kva / 0.95 : 0;
+    s.trains.trainB.rectifier.kva = s.trains.trainB.rectifier.status === ComponentStatus.NORMAL ? s.trains.trainB.inverter.kva / 0.95 : 0;
 
+    const TICK_HOURS = 0.2 / 3600;
+    const SPEED_FACTOR = 4;
     if (s.trains.trainA.rectifier.status !== ComponentStatus.NORMAL && s.trains.trainA.inverter.status === ComponentStatus.NORMAL && s.breakers[DualBreakerId.QF1_A] && !s.faults.batteryFault && s.trains.trainA.dcBusVoltage > 155) {
         const dcAmps = ((busAKW * 1000) / 0.95) / s.trains.trainA.dcBusVoltage;
+        const effCap = calcPeukertCapacity(100, 1.15, dcAmps) * (1 + 0.006 * (s.trains.trainA.battery.temp - 25)) * (s.trains.trainA.battery.soh / 100);
         s.trains.trainA.battery.current = -dcAmps;
-        s.trains.trainA.battery.chargeLevel = Math.max(0, s.trains.trainA.battery.chargeLevel - dcAmps / 5000);
+        s.trains.trainA.battery.chargeLevel = Math.max(0, s.trains.trainA.battery.chargeLevel - ((dcAmps * TICK_HOURS * SPEED_FACTOR) / Math.max(10, effCap)) * 100);
     }
     if (s.trains.trainB.rectifier.status !== ComponentStatus.NORMAL && s.trains.trainB.inverter.status === ComponentStatus.NORMAL && s.breakers[DualBreakerId.QF1_B] && !s.faults.batteryFault && s.trains.trainB.dcBusVoltage > 155) {
         const dcAmps = ((busBKW * 1000) / 0.95) / s.trains.trainB.dcBusVoltage;
+        const effCap = calcPeukertCapacity(100, 1.15, dcAmps) * (1 + 0.006 * (s.trains.trainB.battery.temp - 25)) * (s.trains.trainB.battery.soh / 100);
         s.trains.trainB.battery.current = -dcAmps;
-        s.trains.trainB.battery.chargeLevel = Math.max(0, s.trains.trainB.battery.chargeLevel - dcAmps / 5000);
+        s.trains.trainB.battery.chargeLevel = Math.max(0, s.trains.trainB.battery.chargeLevel - ((dcAmps * TICK_HOURS * SPEED_FACTOR) / Math.max(10, effCap)) * 100);
     }
 
     s.totalKW = busAKW + busBKW;
@@ -410,6 +440,11 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     if (s.faults.dcBusBShortCircuit) s.alarms.push('CRITICAL: DC BUS-B SHORT - Q1B/QF1B TRIPPED');
     if (s.faults.busAShortCircuit) s.alarms.push('CRITICAL: ACDB-A SHORT - Q4A/FEEDERS TRIPPED');
     if (s.faults.busBShortCircuit) s.alarms.push('CRITICAL: ACDB-B SHORT - Q4B/FEEDERS TRIPPED');
+    if (s.faults.fieldShortCircuit) s.alarms.push('SELECTIVE TRIP (ANSI 50): CB-FIELD TRIPPED ON BRANCH SHORT');
+    if (s.faults.dcsShortCircuit) s.alarms.push('SELECTIVE TRIP (ANSI 50): CB-DCS-A/B TRIPPED ON BRANCH SHORT');
+    if (s.trains.trainA.rectifier.temperature > 85 || s.trains.trainA.inverter.temperature > 85) s.alarms.push('TRAIN-A OVERTEMP (>85°C)');
+    if (s.trains.trainB.rectifier.temperature > 85 || s.trains.trainB.inverter.temperature > 85) s.alarms.push('TRAIN-B OVERTEMP (>85°C)');
+    if (s.trains.trainA.inverter.temperature > 90 || s.trains.trainB.inverter.temperature > 90) s.alarms.push('THERMAL DERATING ACTIVE (>90°C)');
     if (s.faults.dstsFault) s.alarms.push('CRITICAL: DSTS-1 FAULT - FIELD INSTRUMENTS LOST');
     if (s.faults.batteryFault) s.alarms.push('BATTERY STRING FAULT');
     if (s.faults.dcLinkCapacitorFailure) s.alarms.push('DC LINK CAPACITOR RIPPLE ALARM');

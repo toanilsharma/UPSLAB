@@ -22,9 +22,10 @@ import { achievementService, Achievement } from './services/achievementService';
 
 interface ParallelAppProps {
     onReturnToMenu?: () => void;
+    onSwitchMode?: (mode: 'SINGLE' | 'PARALLEL' | 'DUAL') => void;
 }
 
-const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
+const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const [booted, setBooted] = useState(true);
     const [state, setState] = useState<ParallelSimulationState>(INITIAL_PARALLEL_STATE);
     const [activeProcedure, setActiveProcedure] = useState<ParallelProcedure | null>(null);
@@ -511,8 +512,14 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu }) => {
                                     <h1 className="text-base font-black italic text-white tracking-tighter leading-none group-hover:text-cyan-300 transition-colors">
                                         SafeOps <span className="text-cyan-400">UPS</span>
                                     </h1>
-                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-200 border border-cyan-500/50">PARALLEL</span>
                                 </div>
+                                {onSwitchMode && (
+                                    <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
+                                        <button onClick={() => onSwitchMode('SINGLE')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">SINGLE</button>
+                                        <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white">PARALLEL</span>
+                                        <button onClick={() => onSwitchMode('DUAL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">2N DUAL</button>
+                                    </div>
+                                )}
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
                                     state.systemMode === ParallelSystemMode.ONLINE_PARALLEL ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200' :
                                     state.systemMode === ParallelSystemMode.BATTERY_PARALLEL ? 'bg-orange-950/80 border-orange-400/70 text-orange-200 animate-pulse' :
