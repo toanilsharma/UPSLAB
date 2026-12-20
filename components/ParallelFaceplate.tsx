@@ -93,12 +93,20 @@ export const ParallelFaceplate: React.FC<FaceplateProps> = ({ type, data, onClos
                                     <div className="text-[10px] text-slate-500">TEMPERATURE</div>
                                     <div className="text-sm font-mono text-cyan-400">{temp}°C</div>
                                 </div>
+                                <div className="bg-slate-900 p-2 rounded col-span-2">
+                                    <div className="text-[10px] text-slate-500">MID-POINT VOLTAGE</div>
+                                    <div className="text-xs font-mono text-emerald-400">+112.5V / -112.5V (BALANCED)</div>
+                                </div>
                             </>
                         ) : compName !== 'staticSwitch' ? (
                             <>
                                 <div className="bg-slate-900 p-2 rounded">
                                     <div className="text-[10px] text-slate-500">TEMPERATURE</div>
                                     <div className="text-sm font-mono text-cyan-400">{temp}°C</div>
+                                </div>
+                                <div className="bg-slate-900 p-2 rounded col-span-2">
+                                    <div className="text-[10px] text-slate-500">MID-POINT VOLTAGE</div>
+                                    <div className="text-xs font-mono text-emerald-400">+112.5V / -112.5V (BALANCED)</div>
                                 </div>
                                 <div className="bg-slate-900 p-2 rounded">
                                     <div className="text-[10px] text-slate-500">LOAD PCT</div>

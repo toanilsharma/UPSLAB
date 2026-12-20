@@ -33,12 +33,16 @@ function processTrain(
     now: number
 ): UPSModuleState {
     const t = JSON.parse(JSON.stringify(trainIn)) as UPSModuleState;
-    const utilityLive = utilityV > 400;
-    const bypassLive = bypassV > 400;
+    const rectWasOn = t.rectifier.status === ComponentStatus.NORMAL;
+    const utilityLive = rectWasOn
+        ? (utilityV >= 352.75 && utilityV <= 477.25)
+        : (utilityV >= 365 && utilityV <= 465);
+    const bypassLive = bypassV >= 373.5 && bypassV <= 456.5;
 
-    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188)
+    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188) + >55C Thermal Runaway Guard
     if (t.rectifier.status === ComponentStatus.NORMAL) {
-        if (t.battery.chargeLevel < 80) t.rectifier.boostCharge = true;
+        if (t.battery.temp > 55) t.rectifier.boostCharge = false;
+        else if (t.battery.chargeLevel < 80) t.rectifier.boostCharge = true;
         else if (t.battery.chargeLevel >= 98) t.rectifier.boostCharge = false;
     }
 
@@ -200,28 +204,31 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
 
     // 0. Utility & Bypass Sources
     const genset = Boolean(s.controls?.gensetMode);
-    if (s.faults.mainsAFailure) {
+    const mainsBase = s.controls?.mainsSetpointV ?? 415;
+    const bypassBase = s.controls?.bypassSetpointV ?? 415;
+
+    if (s.faults.mainsAFailure || mainsBase <= 10) {
         s.voltages.utilityAInput = 0;
         s.frequencies.utilityA = 0;
     } else {
-        s.voltages.utilityAInput = genset ? 415 + Math.sin(now / 1400) * 4 : 415 + Math.sin(now / 3100) * 0.8;
+        s.voltages.utilityAInput = Math.max(0, genset ? mainsBase + Math.sin(now / 1400) * 4 : mainsBase + Math.sin(now / 3100) * 0.8);
         s.frequencies.utilityA = genset ? 50.0 + Math.sin(now / 1800) * 0.35 : 50.0 + Math.sin(now / 4200) * 0.02;
     }
 
-    if (s.faults.mainsBFailure) {
+    if (s.faults.mainsBFailure || mainsBase <= 10) {
         s.voltages.utilityBInput = 0;
         s.frequencies.utilityB = 0;
     } else {
-        s.voltages.utilityBInput = genset ? 415 + Math.sin(now / 1500) * 4 : 415 + Math.cos(now / 3100) * 0.8;
+        s.voltages.utilityBInput = Math.max(0, genset ? mainsBase + Math.sin(now / 1500) * 4 : mainsBase + Math.cos(now / 3100) * 0.8);
         s.frequencies.utilityB = genset ? 50.0 + Math.cos(now / 1800) * 0.35 : 50.0 + Math.cos(now / 4200) * 0.02;
     }
 
-    if (s.faults.bypassFailure) {
+    if (s.faults.bypassFailure || bypassBase <= 10) {
         s.voltages.bypassAInput = 0;
         s.voltages.bypassBInput = 0;
     } else {
-        s.voltages.bypassAInput = 415 + Math.sin(now / 3100) * 0.8;
-        s.voltages.bypassBInput = 415 + Math.cos(now / 3100) * 0.8;
+        s.voltages.bypassAInput = Math.max(0, bypassBase + Math.sin(now / 3100) * 0.8);
+        s.voltages.bypassBInput = Math.max(0, bypassBase + Math.cos(now / 3100) * 0.8);
     }
 
     // Enforce DC short breaker trips
@@ -304,10 +311,10 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     const bypDrop = 1 - 0.018 * Math.min(1.3, loadScale);
     const calcBusV = (train: UPSModuleState, bypV: number, q2: boolean, q3: boolean, q4: boolean, shortFault: boolean) => {
         if (shortFault) return 0;
-        if (q3 && bypV > 400) return bypV * BYPASS_XFMR_RATIO * bypDrop;
+        if (q3 && bypV > 50) return bypV * BYPASS_XFMR_RATIO * bypDrop;
         if (!q4) return 0;
         if (train.staticSwitch.mode === 'INVERTER') return train.inverter.voltageOut;
-        return q2 && bypV > 400 ? bypV * BYPASS_XFMR_RATIO * bypDrop : 0;
+        return q2 && bypV >= 373.5 && bypV <= 456.5 ? bypV * BYPASS_XFMR_RATIO * bypDrop : 0;
     };
 
     if (s.faults.busAShortCircuit) {
@@ -335,14 +342,26 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.voltages.busB *= 0.82;
     }
 
-    // 6. Downstream Static Transfer Switch (DSTS-1)
-    const dstsFeedALive = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DSTS_A];
-    const dstsFeedBLive = s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DSTS_B];
+    // 6. Downstream Static Transfer Switch (DSTS-1) — ±10% Voltage Window (99V-121V on 110V nominal)
+    const dstsFeedAInTol = s.voltages.busA >= 99 && s.voltages.busA <= 121 && s.breakers[DualBreakerId.CB_DSTS_A];
+    const dstsFeedBInTol = s.voltages.busB >= 99 && s.voltages.busB <= 121 && s.breakers[DualBreakerId.CB_DSTS_B];
+    const dstsFeedAPresent = s.voltages.busA > 50 && s.breakers[DualBreakerId.CB_DSTS_A];
+    const dstsFeedBPresent = s.voltages.busB > 50 && s.breakers[DualBreakerId.CB_DSTS_B];
+    const dstsFeedALive = dstsFeedAInTol;
+    const dstsFeedBLive = dstsFeedBInTol;
     s.dsts.syncError = calcSyncErr(s.voltages.busAPhase, s.voltages.busBPhase);
     s.dsts.syncStatus = s.dsts.syncError < 2 ? 'SYNCED' : s.dsts.syncError < 10 ? 'DRIFTING' : 'OUT_OF_SYNC';
     s.dsts.faulted = s.faults.dstsFault;
 
-    if (s.breakers[DualBreakerId.CB_DSTS_MBP] && s.voltages.busA > 90 && !s.faults.busAShortCircuit) {
+    if (!dstsFeedAInTol && !dstsFeedBInTol && !s.breakers[DualBreakerId.CB_DSTS_MBP]) {
+        if (!dstsFeedAPresent && !dstsFeedBPresent) {
+            s.alarms.push('CRITICAL: DSTS-1 LOSS OF BOTH INPUT SOURCES (BUS A & B DEAD)');
+        } else {
+            s.alarms.push(`CRITICAL: DSTS-1 BOTH INPUTS OUT OF TOLERANCE (A:${s.voltages.busA.toFixed(0)}V, B:${s.voltages.busB.toFixed(0)}V)`);
+        }
+    }
+
+    if (s.breakers[DualBreakerId.CB_DSTS_MBP] && s.voltages.busA > 50 && !s.faults.busAShortCircuit) {
         s.dsts.outputVolts = s.voltages.busA;
     } else if (s.faults.dstsFault) {
         s.dsts.outputVolts = 0;
@@ -382,9 +401,11 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         if (prevSrc !== s.dsts.selectedSource) {
             s.alarms.push(`DSTS-1 AUTO-TRANSFERRED TO BUS ${s.dsts.selectedSource} (${s.dsts.lastTransferMs}ms)`);
         }
-        s.dsts.outputVolts = s.dsts.selectedSource === 'A'
-            ? (dstsFeedALive ? s.voltages.busA : 0)
-            : (dstsFeedBLive ? s.voltages.busB : 0);
+        // Output stays isolated (0V) if selected source is outside hard ±15% protection limit (<93.5V or >126.5V) or dead
+        const activeV = s.dsts.selectedSource === 'A'
+            ? (dstsFeedAPresent ? s.voltages.busA : 0)
+            : (dstsFeedBPresent ? s.voltages.busB : 0);
+        s.dsts.outputVolts = (activeV >= 93.5 && activeV <= 126.5) ? activeV : 0;
     }
 
     // Selective Branch Short-Circuit Coordination (ANSI 50): trips only branch MCBs, keeps ACDB-A/B live
@@ -412,9 +433,10 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     s.loads.singleCordLive = s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_SINGLE];
     s.loads.singleCordKW = s.loads.singleCordLive ? 15 * loadScale : 0;
 
-    // Distribute kW back onto ACDB-A & ACDB-B
-    const dcsKW_A = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? s.loads.dcsKW / 2 : s.loads.dcsKW) : 0;
-    const dcsKW_B = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? s.loads.dcsKW / 2 : s.loads.dcsKW) : 0;
+    // Distribute kW back onto ACDB-A & ACDB-B (including 92% AC/DC PSU efficiency for DCS 24V)
+    const dcsAcKW = s.loads.dcsKW / 0.92;
+    const dcsKW_A = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? dcsAcKW / 2 : dcsAcKW) : 0;
+    const dcsKW_B = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? dcsAcKW / 2 : dcsAcKW) : 0;
     const fieldKW_A = s.loads.fieldLive && s.dsts.selectedSource === 'A' ? s.loads.fieldKW : 0;
     const fieldKW_B = s.loads.fieldLive && s.dsts.selectedSource === 'B' ? s.loads.fieldKW : 0;
 
@@ -463,8 +485,18 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     // 8. Alarms
     if (s.faults.epo) s.alarms.push('CRITICAL: EPO ACTIVATED');
     if (s.faults.mainsAFailure) s.alarms.push('TRAIN-A UTILITY FAILURE');
+    else if (s.voltages.utilityAInput > 50 && s.voltages.utilityAInput < 353) s.alarms.push(`TRAIN-A AC UNDERVOLTAGE (${s.voltages.utilityAInput.toFixed(0)}V < 353V)`);
+    else if (s.voltages.utilityAInput > 477) s.alarms.push(`TRAIN-A AC OVERVOLTAGE (${s.voltages.utilityAInput.toFixed(0)}V > 477V)`);
     if (s.faults.mainsBFailure) s.alarms.push('TRAIN-B UTILITY FAILURE');
+    else if (s.voltages.utilityBInput > 50 && s.voltages.utilityBInput < 353) s.alarms.push(`TRAIN-B AC UNDERVOLTAGE (${s.voltages.utilityBInput.toFixed(0)}V < 353V)`);
+    else if (s.voltages.utilityBInput > 477) s.alarms.push(`TRAIN-B AC OVERVOLTAGE (${s.voltages.utilityBInput.toFixed(0)}V > 477V)`);
+    if (s.breakers[DualBreakerId.CB_DSTS_MBP] && s.dsts.selectedSource === 'B' && s.dsts.syncError > 5) {
+        s.alarms.push(`CRITICAL: DSTS-MBP OUT-OF-SYNC TIE (ΔΦ ${s.dsts.syncError.toFixed(1)}° > 5°)`);
+    }
     if (s.faults.bypassFailure) s.alarms.push('BYPASS SUPPLY FAILURE');
+    else if (s.voltages.bypassAInput > 50 && (s.voltages.bypassAInput < 373.5 || s.voltages.bypassAInput > 456.5)) {
+        s.alarms.push(`BYPASS OUT OF TOLERANCE (${s.voltages.bypassAInput.toFixed(0)}V, ±10% LIMIT)`);
+    }
     if (s.faults.dcBusAShortCircuit) s.alarms.push('CRITICAL: DC BUS-A SHORT - Q1A/QF1A TRIPPED');
     if (s.faults.dcBusBShortCircuit) s.alarms.push('CRITICAL: DC BUS-B SHORT - Q1B/QF1B TRIPPED');
     if (s.faults.busAShortCircuit) s.alarms.push('CRITICAL: ACDB-A SHORT - Q4A/FEEDERS TRIPPED');
@@ -482,7 +514,8 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.alarms.push('CRITICAL: TRAIN-B INVERTER OVERTEMP TRIP (>105°C)');
     }
     if (s.trains.trainA.inverter.temperature > 90 || s.trains.trainB.inverter.temperature > 90) s.alarms.push('THERMAL DERATING ACTIVE (>90°C)');
-    if (s.faults.dstsFault) s.alarms.push('CRITICAL: DSTS-1 FAULT - FIELD INSTRUMENTS LOST');
+    if (s.faults.dstsFault && !s.breakers[DualBreakerId.CB_DSTS_MBP]) s.alarms.push('CRITICAL: DSTS-1 FAILED - CLOSE DSTS-MBP FOR BYPASS');
+    if (s.trains.trainA.battery.temp > 55 || s.trains.trainB.battery.temp > 55) s.alarms.push('CRITICAL: BATTERY THERMAL RUNAWAY RISK (>55°C)');
     if (s.faults.batteryFault) s.alarms.push('BATTERY STRING FAULT');
     if (s.faults.dcLinkCapacitorFailure) s.alarms.push('DC LINK CAPACITOR RIPPLE ALARM');
     if (s.faults.groundFault) s.alarms.push('GROUND FAULT DETECTED (IEEE 142)');

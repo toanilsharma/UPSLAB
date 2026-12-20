@@ -95,7 +95,7 @@ export const Dashboard = ({ state, vertical = false, faultSlot }: { state: any; 
                     <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase mt-0.5">
                         <span>LOAD</span>
                         <span className="font-mono font-black text-white">
-                            {((state.currents.output * state.voltages.loadBus * Math.sqrt(3)) / 1000).toFixed(1)}kW
+                            {(((state.currents.output * state.voltages.loadBus * Math.sqrt(3)) / 1000) * (state.components.inverter.pf || 0.9)).toFixed(1)}kW
                         </span>
                     </div>
                     {state.currents.battery < -0.5 && (

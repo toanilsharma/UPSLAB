@@ -123,7 +123,7 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             drawGrid(inputCtx, iw, ih);
 
             const utilVoltage = s.voltages.utilityInput;
-            const utilAmp = utilVoltage > 50 ? ih * 0.19 : 0; 
+            const utilAmp = utilVoltage > 10 ? Math.min(ih * 0.24, (utilVoltage / 415) * (ih * 0.19)) : 0;
             const inputTHD = utilVoltage > 50 ? (s.controls?.nonLinearLoad ?? true ? 5.6 : 4.1) : 0;
             
             drawDistortedWave(inputCtx, ih * 0.56, utilAmp, '#f59e0b', timeRef.current, true);
@@ -146,7 +146,7 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
             const outputIsClean = anyInverterActive && !anyOnBypass;
             
             const loadVoltage = s.voltages.loadBus;
-            const loadAmp = loadVoltage > 50 ? oh * 0.19 : 0;
+            const loadAmp = loadVoltage > 10 ? Math.min(oh * 0.24, (loadVoltage / 110) * (oh * 0.19)) : 0;
             const outputTHD = loadVoltage > 50 ? (outputIsClean ? 1.5 : inputTHD) : 0;
             const outputColor = outputIsClean ? '#22c55e' : '#f59e0b';
 

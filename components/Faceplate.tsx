@@ -98,6 +98,10 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                                 <div className="text-[10px] text-slate-500">PEUKERT CAP.</div>
                                 <div className="text-sm font-mono text-cyan-400">{data.effectiveCapacityAh.toFixed(1)} Ah</div>
                             </div>
+                            <div className="bg-slate-900 p-2 rounded col-span-2">
+                                <div className="text-[10px] text-slate-500">MID-POINT VOLTAGE</div>
+                                <div className="text-xs font-mono text-emerald-400">+112.5V / -112.5V (BALANCED)</div>
+                            </div>
                         </>
                     ) : type !== 'staticSwitch' ? (
                         <>
@@ -155,6 +159,14 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                         </div>
                     ) : type === 'staticSwitch' ? (
                          <>
+                            <div className="col-span-2 bg-slate-900/90 border border-slate-700 rounded p-2 text-[10px] font-mono flex items-center justify-between">
+                                <span className="text-slate-400">STS PATH:</span>
+                                <span className={`font-black ${data.mode === 'BYPASS' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                                    {data.mode === 'BYPASS'
+                                        ? (data.forceBypass ? 'MANUAL FORCE BYPASS' : state.controls?.ecoMode ? 'ECO MODE (AUTO BYPASS)' : 'AUTO STATIC BYPASS')
+                                        : 'INVERTER (VFI ONLINE)'}
+                                </span>
+                            </div>
                             <button onClick={() => onAction('TO_INVERTER')} className="bg-slate-700 hover:bg-cyan-600 text-white py-2 rounded text-xs font-bold border border-slate-600 transition-colors">
                                 FORCE INVERTER
                             </button>

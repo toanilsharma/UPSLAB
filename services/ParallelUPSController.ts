@@ -129,14 +129,17 @@ export class ParallelUPSController {
             state.modules.module2.inverter.status = ComponentStatus.FAULT;
         }
 
-        // Calculate conditions
-        const mainsOK = state.voltages.utilityInput > 400;
-        const bypassOK = state.voltages.bypassInput > 400;
+        // Calculate conditions (IEC 62040-3 ±15% Rectifier, ±10% Bypass)
+        const mainsOK = state.voltages.utilityInput >= 352.75 && state.voltages.utilityInput <= 477.25;
+        const bypassOK = state.voltages.bypassInput >= 373.5 && state.voltages.bypassInput <= 456.5;
 
-        // Calculate available modules
+        // Calculate available modules & N+1 Battery Readiness
         state.availableModules = this.calculateAvailableModules(state);
         state.totalCapacityKW = state.availableModules * MODULE_RATING_KW;
-        state.redundancyOK = state.totalCapacityKW > state.loadKW;
+        const battReady =
+            state.breakers[ParallelBreakerId.QF1_1] && state.modules.module1.battery.chargeLevel > 15 &&
+            state.breakers[ParallelBreakerId.QF1_2] && state.modules.module2.battery.chargeLevel > 15;
+        state.redundancyOK = state.totalCapacityKW > state.loadKW && battReady;
 
         // Check module conditions
         const m1RectON = state.modules.module1.rectifier.status === ComponentStatus.NORMAL;
@@ -238,7 +241,10 @@ export class ParallelUPSController {
                     state.modules.module1.staticSwitch.forceBypass = true;
                     state.modules.module2.staticSwitch.forceBypass = true;
                     state.systemMode = ParallelSystemMode.STATIC_BYPASS;
-                    if (!state.alarms.includes('OVERLOAD TRIP -> TRANSFER TO BYPASS')) state.alarms.push('OVERLOAD TRIP -> TRANSFER TO BYPASS');
+                    const syncWarn = state.modules.module1.staticSwitch.syncError > 5;
+                    if (!state.alarms.includes(syncWarn ? 'ASYNC OVERLOAD BYPASS TRANSFER (>5°)' : 'OVERLOAD TRIP -> TRANSFER TO BYPASS')) {
+                        state.alarms.push(syncWarn ? 'ASYNC OVERLOAD BYPASS TRANSFER (>5°)' : 'OVERLOAD TRIP -> TRANSFER TO BYPASS');
+                    }
                 } else {
                     state.modules.module1.inverter.status = ComponentStatus.FAULT;
                     state.modules.module2.inverter.status = ComponentStatus.FAULT;

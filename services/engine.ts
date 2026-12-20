@@ -98,34 +98,45 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     const b = s.breakers;
 
     // --- 0. GENSET / UTILITY / BYPASS SOURCE DYNAMICS ---
-    if (s.faults.mainsFailure) {
-        s.voltages.utilityInput = 0;
+    const mainsBase = s.controls?.mainsSetpointV ?? 415;
+    const bypassBase = s.controls?.bypassSetpointV ?? 415;
+
+    if (s.faults.mainsFailure || mainsBase <= 10) {
+        s.voltages.utilityInput = mainsBase <= 10 ? 0 : 0;
         s.frequencies.utility = 0;
     } else if (s.controls?.gensetMode) {
         s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04; // ±0.35Hz genset governor hunt
-        s.voltages.utilityInput = 415 + Math.sin(now / 1400) * 4;
+        s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 1400) * 4);
     } else {
         // Real utility grid micro-wander (±0.02Hz, ±0.8V)
         s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
-        s.voltages.utilityInput = 415 + Math.sin(now / 3100) * 0.8;
+        s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 3100) * 0.8);
     }
 
     // Dual-feed Bypass Supply (Utility-B): independent of Mains (Utility-A) unless bypassFailure
-    if (s.faults.bypassFailure) {
+    if (s.faults.bypassFailure || bypassBase <= 10) {
         s.voltages.bypassInput = 0;
     } else {
         s.voltages.bypassInput = s.controls?.gensetMode
-            ? 415 + Math.sin(now / 1400) * 4
-            : 415 + Math.sin(now / 3100) * 0.8;
+            ? Math.max(0, bypassBase + Math.sin(now / 1400) * 4)
+            : Math.max(0, bypassBase + Math.sin(now / 3100) * 0.8);
     }
 
-    // --- 1. INPUT STAGE ---
-    const utilityLive = s.voltages.utilityInput > 400; // 400V system
+    // --- 1. INPUT STAGE (IEC 62040-3 VFI ±15% Rectifier Window: 353V-477V with hysteresis) ---
+    const rectWasOn = s.components.rectifier.status === ComponentStatus.NORMAL;
+    const utilityLive = rectWasOn
+        ? (s.voltages.utilityInput >= 352.75 && s.voltages.utilityInput <= 477.25)
+        : (s.voltages.utilityInput >= 365 && s.voltages.utilityInput <= 465);
 
-    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188)
+    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188) + >55C Thermal Runaway Guard
     if (s.components.rectifier.status === ComponentStatus.NORMAL) {
-        if (s.battery.chargeLevel < 80) s.components.rectifier.boostCharge = true;
-        else if (s.battery.chargeLevel >= 98) s.components.rectifier.boostCharge = false;
+        if (s.battery.temp > 55) {
+            s.components.rectifier.boostCharge = false;
+        } else if (s.battery.chargeLevel < 80) {
+            s.components.rectifier.boostCharge = true;
+        } else if (s.battery.chargeLevel >= 98) {
+            s.components.rectifier.boostCharge = false;
+        }
     }
 
     // Rectifier Physics: "Walk-in" (Soft Start) Logic
@@ -177,10 +188,12 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         s.components.rectifier.walkInPct = 0;
     }
 
-    // Rectifier harmonics and PF
+    // Rectifier harmonics, PF, and rated kVA (300A @ 225V DC = 67.5 kW max)
     s.components.rectifier.thd = s.components.rectifier.status === ComponentStatus.NORMAL ? calculateTHD(s.components.rectifier.loadPct, false) : 0;
     s.components.rectifier.pf = 0.92 + (s.components.rectifier.loadPct / 100) * 0.06; // PF improves with load
-    s.components.rectifier.kva = (s.components.rectifier.loadPct * 300 * s.voltages.utilityInput / 1000) / s.components.rectifier.pf;
+    s.components.rectifier.kva = s.components.rectifier.status === ComponentStatus.NORMAL
+        ? (((s.components.rectifier.loadPct / 100) * 300 * 225) / 1000) / s.components.rectifier.pf
+        : 0;
 
     // --- 2. DC BUS & BATTERY PHYSICS ---
     const batteryConnected = b[BreakerId.QF1] && !s.faults.batteryFault;
@@ -363,8 +376,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     // --- 4. STATIC SWITCH (STS) ---
-    // --- 4. STATIC SWITCH (STS) & PLL SYNC ---
-    const bypassAvailable = s.voltages.bypassInput > 400; // 400V system
+    // --- 4. STATIC SWITCH (STS) & PLL SYNC (Bypass ±10% Tolerance: 373.5V-456.5V) ---
+    const bypassAvailable = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5;
     const q2Closed = b[BreakerId.Q2];
     
     // Update Phase Angles (0-360 degrees) with visual synchroscope rotation + frequency slip
@@ -449,9 +462,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     const q3Closed = b[BreakerId.Q3];
     const q4Closed = b[BreakerId.Q4];
 
-    // Maintenance Bypass Override (fed through Q3 isolation transformer 415V -> 110V)
-    if (q3Closed && s.voltages.utilityInput > 0) {
-        outputV = Math.max(outputV, s.voltages.utilityInput * BYPASS_XFMR_RATIO * bypLoadDrop);
+    // Maintenance Bypass Override (fed through Q3 bypass isolation transformer 415V -> 110V)
+    if (q3Closed && s.voltages.bypassInput > 50) {
+        outputV = Math.max(outputV, s.voltages.bypassInput * BYPASS_XFMR_RATIO * bypLoadDrop);
     }
 
     // Load Bus Logic
@@ -478,10 +491,10 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     s.currents.output = totalLoadAmps;
     
-    // Calculate total system reactive power (kVAr) and unified Apparent Power (kVA)
-    const totalKW = (totalLoadAmps * s.voltages.loadBus * Math.sqrt(3)) / 1000;
+    // Calculate 3-phase Apparent Power (kVA), Active Power (kW), and Reactive Power (kVAr)
     const sysPF = s.components.inverter.pf || 0.9;
-    const totalKVA = sysPF > 0 ? totalKW / sysPF : 0;
+    const totalKVA = (totalLoadAmps * s.voltages.loadBus * Math.sqrt(3)) / 1000;
+    const totalKW = totalKVA * sysPF;
     s.currents.kvar = Math.sqrt(Math.max(0, Math.pow(totalKVA, 2) - Math.pow(totalKW, 2)));
     s.components.inverter.kva = totalKVA;
 
@@ -496,8 +509,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         const invEff = 0.96 - (0.1 * Math.pow(1 - invLoadFactor, 2)); // Quadratic curve
         s.components.inverter.efficiency = Math.min(0.96, Math.max(0.85, invEff));
 
-        const powerRequired = (invLoad * s.voltages.loadBus) / s.components.inverter.efficiency;
-        rectLoad = powerRequired / s.voltages.dcBus; // DC Amps
+        const powerRequired = (invLoad * s.voltages.loadBus * Math.sqrt(3) * sysPF) / s.components.inverter.efficiency;
+        rectLoad = s.voltages.dcBus > 10 ? powerRequired / s.voltages.dcBus : 0; // DC Amps
 
         if (dcSource === 'BATTERY') {
             s.currents.battery = -rectLoad;
@@ -560,10 +573,12 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     // Include pre-charge resistor current during STARTING and update battery terminal voltage with I*Ri sag
     if (s.components.rectifier.status === ComponentStatus.STARTING && b[BreakerId.Q1] && utilityLive) {
         s.currents.input = 8.5;
+    } else if (rectifierOperating && s.voltages.utilityInput > 400) {
+        const i1 = (rectLoad * s.voltages.dcBus) / (1.732 * s.voltages.utilityInput * (s.components.rectifier.pf || 0.95));
+        const thdRatio = (s.components.rectifier.thd || 0) / 100;
+        s.currents.input = i1 * Math.sqrt(1 + thdRatio * thdRatio);
     } else {
-        s.currents.input = (rectifierOperating && s.voltages.utilityInput > 400)
-            ? (rectLoad * s.voltages.dcBus) / (1.732 * s.voltages.utilityInput * (s.components.rectifier.pf || 0.95))
-            : 0;
+        s.currents.input = 0;
     }
     if (batteryConnected) {
         s.battery.voltage = Math.max(0, s.battery.voltage + (s.currents.battery * s.battery.ri));
@@ -584,14 +599,27 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     s.battery.temp = Math.max(roomAmbient, s.battery.temp + battHeat - ((s.battery.temp - roomAmbient) * 0.05));
 
     // --- 7. ALARMS ---
-    if (!utilityLive) s.alarms.push('UTILITY FAILURE');
+    if (!utilityLive) {
+        if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && s.voltages.utilityInput < 353) {
+            s.alarms.push(`AC INPUT UNDERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V < 353V)`);
+        } else if (!s.faults.mainsFailure && s.voltages.utilityInput > 477) {
+            s.alarms.push(`AC INPUT OVERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V > 477V)`);
+        } else {
+            s.alarms.push('UTILITY FAILURE');
+        }
+    }
+    if (!bypassAvailable && !s.faults.bypassFailure && s.voltages.bypassInput > 50) {
+        s.alarms.push(`BYPASS OUT OF TOLERANCE (${s.voltages.bypassInput.toFixed(0)}V, ±10% LIMIT)`);
+    }
     if (s.battery.chargeLevel < 20) s.alarms.push('BATTERY LOW');
     if (s.components.rectifier.temperature > 85) s.alarms.push('RECTIFIER OVERTEMP');
     if (s.components.inverter.temperature > 85) s.alarms.push('INVERTER OVERTEMP');
     if (s.components.rectifier.status === ComponentStatus.FAULT) s.alarms.push('RECTIFIER FAULT');
     if (s.components.inverter.status === ComponentStatus.FAULT) s.alarms.push('INVERTER FAULT');
     if (s.voltages.loadBus < 100 && (b[BreakerId.Load1] || b[BreakerId.Load2])) s.alarms.push('CRITICAL LOAD LOSS');
-    if (s.battery.temp > 45) s.alarms.push('BATTERY OVERTEMP');
+    if (s.battery.temp > 55) s.alarms.push('CRITICAL: BATTERY THERMAL RUNAWAY RISK (>55°C) - BOOST INHIBITED');
+    else if (s.battery.temp > 45) s.alarms.push('BATTERY OVERTEMP');
+    if (b[BreakerId.Q3] && b[BreakerId.Q4]) s.alarms.push('MAINTENANCE BYPASS PARALLEL (OPEN Q4 TO ISOLATE)');
 
     // --- FAULT ALARMS (IEC 62040-3 / IEEE 142) ---
     if (s.faults.bypassFailure) s.alarms.push('BYPASS SUPPLY FAILURE');

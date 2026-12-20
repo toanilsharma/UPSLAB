@@ -9,6 +9,9 @@ import { FaultDropdown, FaultOption } from './components/FaultDropdown';
 import { VectorDiagram } from './components/VectorDiagram';
 import { QuickReferenceCard } from './components/QuickReferenceCard';
 import { AlarmCoachModal } from './components/AlarmCoachModal';
+import { VoltageControlCard } from './components/VoltageControlCard';
+import { SyncOscilloscope } from './components/SyncOscilloscope';
+import { LHSGridControls } from './components/LHSGridControls';
 import { MobileNav, MobileTab } from './components/MobileNav';
 import {
     INITIAL_DUAL_STATE,
@@ -168,12 +171,45 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
 
         setState(prev => {
             const train = { ...prev.trains[trainKey] };
+            const q1Id = trainKey === 'trainA' ? DualBreakerId.Q1_A : DualBreakerId.Q1_B;
+            const q2Id = trainKey === 'trainA' ? DualBreakerId.Q2_A : DualBreakerId.Q2_B;
+            const dcShort = trainKey === 'trainA' ? prev.faults.dcBusAShortCircuit : prev.faults.dcBusBShortCircuit;
+            const mainsV = trainKey === 'trainA' ? prev.voltages.utilityAInput : prev.voltages.utilityBInput;
+            const bypV = trainKey === 'trainA' ? prev.voltages.bypassAInput : prev.voltages.bypassBInput;
+
             if (compKey === 'staticSwitch') {
+                if (action === 'FORCE_BYPASS') {
+                    const bypHealthy = prev.breakers[q2Id] && bypV >= 373.5 && bypV <= 456.5;
+                    if (!bypHealthy || train.staticSwitch.syncError > 5) {
+                        audioService.play('error');
+                        addLog(`${target}: Transfer to BYPASS blocked (Bypass OOT/Open Q2 or ΔΦ > 5°)`, 'ERROR');
+                        return prev;
+                    }
+                } else if (train.inverter.status !== ComponentStatus.NORMAL) {
+                    audioService.play('error');
+                    addLog(`${target}: Transfer to INVERTER blocked (Inverter not ready)`, 'ERROR');
+                    return prev;
+                }
                 const mode = action === 'FORCE_BYPASS' ? 'BYPASS' : 'INVERTER';
                 train.staticSwitch = { ...train.staticSwitch, mode, forceBypass: action === 'FORCE_BYPASS' };
-            } else if (compKey === 'rectifier' || compKey === 'inverter') {
-                train[compKey] = {
-                    ...train[compKey],
+            } else if (compKey === 'rectifier') {
+                if (action === 'START' && (dcShort || !prev.breakers[q1Id] || mainsV < 352.75 || mainsV > 477.25)) {
+                    audioService.play('error');
+                    addLog(`${target}: Rectifier START blocked (Check Q1, Mains ±15%, or DC Short)`, 'ERROR');
+                    return prev;
+                }
+                train.rectifier = {
+                    ...train.rectifier,
+                    status: action === 'START' ? ComponentStatus.STARTING : ComponentStatus.OFF,
+                };
+            } else if (compKey === 'inverter') {
+                if (action === 'START' && (dcShort || train.dcBusVoltage < 155)) {
+                    audioService.play('error');
+                    addLog(`${target}: Inverter START blocked (Low DC Bus <155V or DC Short)`, 'ERROR');
+                    return prev;
+                }
+                train.inverter = {
+                    ...train.inverter,
                     status: action === 'START' ? ComponentStatus.STARTING : ComponentStatus.OFF,
                 };
             }
@@ -195,7 +231,16 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
         setStepIndex(0);
         setProcedureCompleted(false);
         if (proc) {
-            setState({ ...INITIAL_DUAL_STATE, ...proc.initialState } as DualSimulationState);
+            const base = JSON.parse(JSON.stringify(INITIAL_DUAL_STATE)) as DualSimulationState;
+            const init = proc.initialState || {};
+            setState({
+                ...base,
+                ...init,
+                breakers: { ...base.breakers, ...(init.breakers || {}) },
+                faults: { ...base.faults, ...(init.faults || {}) },
+                controls: { ...base.controls, ...(init.controls || {}) },
+                dsts: { ...base.dsts, ...(init.dsts || {}) },
+            });
             addLog(`Started ${proc.name}`, 'INFO');
         }
     };
@@ -568,10 +613,18 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                             state={state}
                             vertical
                             faultSlot={
+                                <>
                                 <FaultDropdown
                                     options={faultOptions}
                                     onClearAll={() => { setState(INITIAL_DUAL_STATE); addLog('All 2N Faults Cleared', 'INFO'); }}
                                 />
+                                <LHSGridControls
+                                    mainsV={state.controls.mainsSetpointV ?? 415}
+                                    bypassV={state.controls.bypassSetpointV ?? 415}
+                                    onChangeMains={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsSetpointV: v } }))}
+                                    onChangeBypass={(v) => setState(s => ({ ...s, controls: { ...s.controls, bypassSetpointV: v } }))}
+                                />
+                                </>
                             }
                         />
                     </div>
@@ -619,7 +672,12 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                             </button>
                                         </div>
                                         {rightTab === 'LOGS' ? (
-                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1">
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1 relative">
+                                                {logs.length > 0 && (
+                                                    <button onClick={() => setLogs([])} className="sticky top-0 float-right px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[8px] font-bold text-slate-300">
+                                                        CLEAR
+                                                    </button>
+                                                )}
                                                 {logs.map(l => (
                                                     <div key={l.id} className="flex gap-2 text-slate-300">
                                                         <span className="text-slate-500">{l.timestamp}</span>
@@ -648,7 +706,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                                         inverterFreq={syncMode === 'B_BYP' ? state.frequencies.busB : state.frequencies.busA}
                                                         bypassFreq={syncMode === 'BUS_AB' ? state.frequencies.busB : state.frequencies.utilityA}
                                                         inverterVolt={syncMode === 'B_BYP' ? state.voltages.busB : state.voltages.busA}
-                                                        bypassVolt={syncMode === 'BUS_AB' ? state.voltages.busB : 110}
+                                                        bypassVolt={syncMode === 'BUS_AB' ? state.voltages.busB : (syncMode === 'B_BYP' ? state.voltages.bypassBInput : state.voltages.bypassAInput) * (110 / 415)}
                                                         hideTabs
                                                     />
                                                 </div>
@@ -677,19 +735,65 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                         <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase [writing-mode:vertical-rl] rotate-180">2N SOPs</span>
                     </div>
                 ) : (
-                    <DualProcedurePanel
-                        procedure={activeProcedure}
-                        currentStepIndex={stepIndex}
-                        state={state}
-                        onNextStep={() => {
-                            if (!activeProcedure) return;
-                            if (stepIndex < activeProcedure.steps.length - 1) setStepIndex(i => i + 1);
-                            else setProcedureCompleted(true);
-                        }}
-                        onSelectProcedure={selectProcedure}
-                        completed={procedureCompleted}
-                        procedures={PROCEDURES}
-                    />
+                    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                        <div className="flex-1 min-h-0 overflow-y-auto">
+                            <DualProcedurePanel
+                                procedure={activeProcedure}
+                                currentStepIndex={stepIndex}
+                                state={state}
+                                onNextStep={() => {
+                                    if (!activeProcedure) return;
+                                    if (stepIndex < activeProcedure.steps.length - 1) setStepIndex(i => i + 1);
+                                    else setProcedureCompleted(true);
+                                }}
+                                onSelectProcedure={selectProcedure}
+                                completed={procedureCompleted}
+                                procedures={PROCEDURES}
+                            />
+                        </div>
+                        <SyncOscilloscope
+                            maxPhaseDiffDeg={Math.max(
+                                Math.abs(state.dsts.syncError),
+                                Math.abs(state.trains.trainA.staticSwitch.syncError),
+                                Math.abs(state.trains.trainB.staticSwitch.syncError)
+                            )}
+                            maxFreqDiffHz={Math.max(
+                                Math.abs(state.frequencies.busA - state.frequencies.busB),
+                                Math.abs(state.frequencies.busA - state.frequencies.utilityA)
+                            )}
+                            bypassSecVolts={state.voltages.bypassAInput * (110 / 415)}
+                            traces={[
+                                {
+                                    id: 'BUS_A',
+                                    label: 'BUS A',
+                                    volts: state.voltages.busA,
+                                    phaseOffsetDeg: 0,
+                                    color: '#22d3ee',
+                                },
+                                {
+                                    id: 'BUS_B',
+                                    label: 'BUS B',
+                                    volts: state.voltages.busB,
+                                    phaseOffsetDeg: state.dsts.syncError,
+                                    color: '#34d399',
+                                },
+                                {
+                                    id: 'BYP',
+                                    label: 'BYP TR',
+                                    volts: state.voltages.bypassAInput * (110 / 415),
+                                    phaseOffsetDeg: state.trains.trainA.staticSwitch.syncError,
+                                    color: '#f59e0b',
+                                },
+                                {
+                                    id: 'DSTS',
+                                    label: 'DSTS',
+                                    volts: state.dsts.outputVolts,
+                                    phaseOffsetDeg: state.dsts.selectedSource === 'B' ? state.dsts.syncError : 0,
+                                    color: '#a855f7',
+                                },
+                            ]}
+                        />
+                    </div>
                 )}
             </div>
             )}
@@ -702,6 +806,12 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                         <span className="text-xs font-black uppercase tracking-wider text-purple-300">2N Plant &amp; Load Lab</span>
                         <button onClick={() => setShowLab(false)} className="text-slate-400 hover:text-white text-xs">✕</button>
                     </div>
+                    <VoltageControlCard
+                        mainsV={state.controls.mainsSetpointV ?? 415}
+                        bypassV={state.controls.bypassSetpointV ?? 415}
+                        onChangeMains={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsSetpointV: v } }))}
+                        onChangeBypass={(v) => setState(s => ({ ...s, controls: { ...s.controls, bypassSetpointV: v } }))}
+                    />
                     <div>
                         <div className="flex justify-between text-[10px] font-bold text-slate-200 mb-1">
                             <span>PLANT LOAD SCALE</span>

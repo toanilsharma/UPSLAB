@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Home, RotateCcw, Zap, BookOpen, SlidersHorizontal, Volume2, VolumeX, OctagonAlert } from 'lucide-react';
+import { Home, RotateCcw, Zap, BookOpen, SlidersHorizontal, Volume2, VolumeX, OctagonAlert, Pause, Play, Undo2 } from 'lucide-react';
 import { SLD } from './components/SLD';
 import { Waveforms } from './components/Waveforms';
 import { ProcedurePanel } from './components/ProcedurePanel';
@@ -13,6 +13,8 @@ import { TutorialOverlay, useTutorial } from './components/TutorialOverlay';
 import { AchievementPanel, AchievementToast } from './components/AchievementPanel';
 import { QuickReferenceCard } from './components/QuickReferenceCard';
 import { AlarmCoachModal } from './components/AlarmCoachModal';
+import { VoltageControlCard } from './components/VoltageControlCard';
+import { LHSGridControls } from './components/LHSGridControls';
 import { INITIAL_STATE, PROC_MAINT_BYPASS, PROC_RETURN_FROM_BYPASS, PROC_BLACK_START, PROC_COLD_START, PROC_EMERGENCY, PROC_FAILURE_RECOVERY } from './constants';
 import { calculatePowerFlow } from './services/engine';
 import { UPSController } from './services/UPSController';
@@ -45,6 +47,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const [showQuickRef, setShowQuickRef] = useState(false);
     const [coachAlarm, setCoachAlarm] = useState<string | null>(null);
     const [autoMode, setAutoMode] = useState(true); // UPS Auto Mode - auto-recovery
+    const [simSpeed, setSimSpeed] = useState<0 | 1 | 5>(1);
+    const [prevBreakers, setPrevBreakers] = useState<Record<string, boolean> | null>(null);
 
     // MOBILE STATE
     const [isMobile, setIsMobile] = useState(false);
@@ -109,7 +113,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
 
     // Simulation Tick
     useEffect(() => {
-        if (!booted) return;
+        if (!booted || simSpeed === 0) return;
 
         const interval = setInterval(() => {
             if (failReason) return; // Stop physics on fail
@@ -121,9 +125,9 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                 // 2. Physics Engine
                 next = calculatePowerFlow(next);
 
-                // 3. AUTO MODE: Automatic recovery when conditions are met
+                // 3. AUTO MODE: Automatic recovery when conditions are met (IEC 62040-3 ±15%)
                 if (autoMode) {
-                    const mainsOK = next.voltages.utilityInput > 400;
+                    const mainsOK = next.voltages.utilityInput >= 352.75 && next.voltages.utilityInput <= 477.25;
                     const q1Closed = next.breakers.Q1;
                     const dcOK = next.voltages.dcBus > 180;
 
@@ -172,9 +176,9 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
 
                 return next;
             });
-        }, 200); // Faster physics tick for smooth ramp-up
+        }, simSpeed === 5 ? 40 : 200); // Dynamic physics tick rate
         return () => clearInterval(interval);
-    }, [failReason, booted, autoMode, activeProcedure]);
+    }, [failReason, booted, autoMode, activeProcedure, simSpeed]);
 
     // Handle Breaker Toggle
     const toggleBreaker = useCallback((id: BreakerId) => {
@@ -203,6 +207,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
         audioService.play(!currentState ? 'breaker_close' : 'breaker_open');
 
         addLog(`Operator ${!currentState ? 'CLOSED' : 'OPENED'} Breaker ${id}`, 'ACTION');
+        setPrevBreakers({ ...state.breakers });
         setState(prev => {
             const nextState = { ...prev, breakers: { ...prev.breakers, [id]: !currentState } };
             // Immediate tick to reflect voltage changes? Or wait? 
@@ -255,11 +260,25 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                 return res.newState;
             }
 
-            // Fallback for STS (Manual Transfer)
+            // Fallback for STS (Manual Transfer with Safety Interlocks)
             const next = { ...prev };
             if (selectedComp === 'staticSwitch') {
                 if (action === 'TO_BYPASS') {
-                    // Manual demand to transfer
+                    const bypHealthy = next.breakers.Q2 && next.voltages.bypassInput >= 373.5 && next.voltages.bypassInput <= 456.5;
+                    const syncDiff = Math.abs(next.voltages.inverterPhase - next.voltages.bypassPhase);
+                    const wrappedSync = syncDiff > 180 ? 360 - syncDiff : syncDiff;
+                    if (!bypHealthy) {
+                        audioService.play('error');
+                        setNotification({ msg: 'Transfer Blocked: Bypass Unavailable or Out of Tolerance (±10%)', type: 'error' });
+                        setTimeout(() => setNotification(null), 3000);
+                        return prev;
+                    }
+                    if (wrappedSync > 5) {
+                        audioService.play('error');
+                        setNotification({ msg: `Transfer Blocked: Out of Sync (${wrappedSync.toFixed(1)}° > 5°)`, type: 'error' });
+                        setTimeout(() => setNotification(null), 3000);
+                        return prev;
+                    }
                     next.components.staticSwitch.mode = 'BYPASS';
                     next.components.staticSwitch.forceBypass = true;
                     addLog('Operator Forced STS to BYPASS', 'ACTION');
@@ -291,7 +310,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
         addLog(`FAULT INJECTION: ${type}`, 'ALARM');
         setState(prev => {
             const next = JSON.parse(JSON.stringify(prev)); // Deep clone
-            if (type === 'UTILITY_LOSS') next.voltages.utilityInput = next.voltages.utilityInput > 0 ? 0 : 415;
+            if (type === 'UTILITY_LOSS') next.faults.mainsFailure = !next.faults.mainsFailure;
             if (type === 'RECTIFIER_FAULT') next.components.rectifier.status = ComponentStatus.FAULT;
             if (type === 'INVERTER_FAULT') next.components.inverter.status = ComponentStatus.FAULT;
             if (type === 'BATTERY_DRAIN') next.battery.chargeLevel = 10;
@@ -498,6 +517,23 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                 ].filter(Boolean).length;
                                 return (
                                     <div className="flex items-center gap-1.5 shrink-0">
+                                        <button onClick={() => setSimSpeed(s => s === 1 ? 5 : s === 5 ? 0 : 1)} className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-bold transition-colors ${simSpeed === 0 ? 'bg-amber-700/90 border-amber-400 text-white' : simSpeed === 5 ? 'bg-purple-700/90 border-purple-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-100 hover:border-cyan-400'}`} title="Simulation Speed (1x / 5x / Pause)">
+                                            {simSpeed === 0 ? <Pause size={12} /> : <Play size={12} />}
+                                            <span>{simSpeed === 0 ? 'PAUSE' : `${simSpeed}×`}</span>
+                                        </button>
+                                        {prevBreakers && (
+                                            <button
+                                                onClick={() => {
+                                                    setState(prev => ({ ...prev, breakers: prevBreakers as any }));
+                                                    setPrevBreakers(null);
+                                                    addLog('Operator UNDO last breaker action', 'ACTION');
+                                                }}
+                                                className="flex items-center gap-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-amber-400 rounded text-[11px] font-bold text-amber-300 transition-colors"
+                                                title="Undo Last Breaker Action"
+                                            >
+                                                <Undo2 size={12} /> <span className="hidden xl:inline">UNDO</span>
+                                            </button>
+                                        )}
                                         <button onClick={onReturnToMenu} className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-400 rounded text-[11px] font-bold text-white transition-colors" title="Home / Mode Selector">
                                             <Home size={13} /> <span className="hidden xl:inline">HOME</span>
                                         </button>
@@ -579,6 +615,12 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
 
                         <h3 className="text-cyan-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-slate-700 pt-3">Plant &amp; Load Lab</h3>
                         <div className="space-y-2.5">
+                            <VoltageControlCard
+                                mainsV={state.controls?.mainsSetpointV ?? 415}
+                                bypassV={state.controls?.bypassSetpointV ?? 415}
+                                onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), mainsSetpointV: v } }))}
+                                onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), bypassSetpointV: v } }))}
+                            />
                             <div>
                                 <div className="flex justify-between text-[11px] mb-1">
                                     <span className="text-slate-400">Load Demand</span>
@@ -648,7 +690,18 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                         <div className="space-y-1.5">
                             <button
                                 onClick={() => {
-                                    setState({ ...INITIAL_STATE, controls: { loadScalePct: 45, nonLinearLoad: true, gensetMode: false, ecoMode: true } });
+                                    setState(prev => ({
+                                        ...INITIAL_STATE,
+                                        controls: {
+                                            loadScalePct: 45,
+                                            nonLinearLoad: true,
+                                            gensetMode: false,
+                                            ecoMode: true,
+                                            mainsSetpointV: prev.controls?.mainsSetpointV ?? 415,
+                                            bypassSetpointV: prev.controls?.bypassSetpointV ?? 415,
+                                        }
+                                    }));
+                                    setCoachAlarm(null);
                                     addLog('PRESET: Data Center ECO Mode (45% Load)', 'INFO');
                                     setShowInstructor(false);
                                 }}
@@ -658,11 +711,19 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                             </button>
                             <button
                                 onClick={() => {
-                                    setState({
+                                    setState(prev => ({
                                         ...INITIAL_STATE,
-                                        voltages: { ...INITIAL_STATE.voltages, utilityInput: 0 },
-                                        controls: { loadScalePct: 85, nonLinearLoad: true, gensetMode: true, ecoMode: false }
-                                    });
+                                        faults: { ...INITIAL_STATE.faults, mainsFailure: true },
+                                        controls: {
+                                            loadScalePct: 85,
+                                            nonLinearLoad: true,
+                                            gensetMode: true,
+                                            ecoMode: false,
+                                            mainsSetpointV: prev.controls?.mainsSetpointV ?? 415,
+                                            bypassSetpointV: prev.controls?.bypassSetpointV ?? 415,
+                                        }
+                                    }));
+                                    setCoachAlarm(null);
                                     addLog('PRESET: Hospital Genset Blackout (85% Load)', 'ALARM');
                                     setShowInstructor(false);
                                 }}
@@ -769,6 +830,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                 state={state}
                                 vertical
                                 faultSlot={
+                                    <>
                                     <FaultDropdown
                                         options={[
                                             {
@@ -896,6 +958,13 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                             addLog('All Faults Cleared - System Restored to Nominal', 'INFO');
                                         }}
                                     />
+                                    <LHSGridControls
+                                        mainsV={state.controls?.mainsSetpointV ?? 415}
+                                        bypassV={state.controls?.bypassSetpointV ?? 415}
+                                        onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), mainsSetpointV: v } }))}
+                                        onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), bypassSetpointV: v } }))}
+                                    />
+                                    </>
                                 }
                             />
                         </div>

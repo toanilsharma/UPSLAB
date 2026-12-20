@@ -123,6 +123,8 @@ export interface SimulationState {
     gensetMode: boolean;    // Utility Grid vs Diesel Genset
     ecoMode: boolean;       // VFI vs ECO high-efficiency mode
     hvacFailure?: boolean;  // Server room HVAC failure (42C ambient)
+    mainsSetpointV?: number;  // Nominal 415V 3-phase input voltage (0-500V)
+    bypassSetpointV?: number; // Nominal 415V 3-phase bypass voltage (0-500V)
   };
   // timestamp for physics delta calculations
   lastTick: number;

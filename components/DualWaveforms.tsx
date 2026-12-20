@@ -12,9 +12,9 @@ export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state 
         const w = 220;
         const h = 56;
         const mid = h / 2;
-        const ampA = state.voltages.busA > 50 ? 20 : 0;
-        const ampB = state.voltages.busB > 50 ? 20 : 0;
-        const ampD = state.dsts.outputVolts > 50 ? 20 : 0;
+        const ampA = state.voltages.busA > 10 ? Math.min(24, (state.voltages.busA / 110) * 20) : 0;
+        const ampB = state.voltages.busB > 10 ? Math.min(24, (state.voltages.busB / 110) * 20) : 0;
+        const ampD = state.dsts.outputVolts > 10 ? Math.min(24, (state.dsts.outputVolts / 110) * 20) : 0;
         const pA = (state.voltages.busAPhase * Math.PI) / 180;
         const pB = (state.voltages.busBPhase * Math.PI) / 180;
         const pD = state.dsts.selectedSource === 'A' ? pA : pB;

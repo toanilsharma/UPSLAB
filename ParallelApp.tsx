@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Home, RotateCcw, Zap, BookOpen, SlidersHorizontal, Volume2, VolumeX, OctagonAlert } from 'lucide-react';
+import { Home, RotateCcw, Zap, BookOpen, SlidersHorizontal, Volume2, VolumeX, OctagonAlert, Pause, Play, Undo2 } from 'lucide-react';
 import { ParallelSLD } from './components/ParallelSLD';
 import { ParallelWaveforms } from './components/ParallelWaveforms';
 import { ParallelProcedurePanel } from './components/ParallelProcedurePanel';
@@ -17,6 +17,9 @@ import { MobileHUD } from './components/MobileHUD';
 import { Dashboard } from './components/Dashboard'; // Using base dashboard for mobile metrics
 import { QuickReferenceCard } from './components/QuickReferenceCard';
 import { AlarmCoachModal } from './components/AlarmCoachModal';
+import { VoltageControlCard } from './components/VoltageControlCard';
+import { SyncOscilloscope } from './components/SyncOscilloscope';
+import { LHSGridControls } from './components/LHSGridControls';
 import { AchievementPanel, AchievementToast } from './components/AchievementPanel';
 import { audioService } from './services/audioService';
 import { achievementService, Achievement } from './services/achievementService';
@@ -38,6 +41,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
     const [selectedComp, setSelectedComp] = useState<string | null>(null);
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [autoMode, setAutoMode] = useState(true); // UPS Auto Mode - auto-recovery
+    const [simSpeed, setSimSpeed] = useState<0 | 1 | 5>(1);
+    const [prevBreakers, setPrevBreakers] = useState<Record<string, boolean> | null>(null);
     const [showFaultPanel, setShowFaultPanel] = useState(false);
     const [showQuickRef, setShowQuickRef] = useState(false);
     const [coachAlarm, setCoachAlarm] = useState<string | null>(null);
@@ -203,15 +208,15 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
     }, []);
 
     useEffect(() => {
-        if (!booted) return;
+        if (!booted || simSpeed === 0) return;
         const interval = setInterval(() => {
             if (failReason) return;
             setState(prev => {
                 let newState = calculateParallelPowerFlow(prev);
 
-                // AUTO MODE: Automatic recovery for both modules
+                // AUTO MODE: Automatic recovery for both modules (IEC 62040-3 ±15%)
                 if (autoMode) {
-                    const mainsOK = newState.voltages.utilityInput > 400;
+                    const mainsOK = newState.voltages.utilityInput >= 352.75 && newState.voltages.utilityInput <= 477.25;
 
                     // Module 1 Auto-Recovery
                     const q1_1Closed = newState.breakers[ParallelBreakerId.Q1_1];
@@ -246,9 +251,12 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                             addLog('AUTO SYSTEM: Isolating Failed M2 (Opening Q4-2)', 'ACTION');
                             newState.modules.module1.staticSwitch.mode = 'INVERTER';
                             addLog('AUTO M1: Transferred to Inverter (Single Mode)', 'INFO');
+                        } else if (!newState.modules.module2.staticSwitch.forceBypass && newState.modules.module2.inverter.voltageOut > 99) {
+                            // Both M1 & M2 are healthy and ready -> synchronous dual transfer back to Inverter
+                            newState.modules.module1.staticSwitch.mode = 'INVERTER';
+                            newState.modules.module2.staticSwitch.mode = 'INVERTER';
+                            addLog('AUTO PARALLEL: M1 & M2 Synchronously Transferred to Inverter', 'INFO');
                         }
-                        // If M2 IS healthy and on Bypass, wait for M2 logic to sync up 
-                        // (System will likely transfer both together in real life, or M1 waits for M2)
                     }
 
                     // Module 2 Auto-Recovery
@@ -291,9 +299,9 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                 prevStateRef.current = JSON.parse(JSON.stringify(newState));
                 return newState;
             });
-        }, 200);
+        }, simSpeed === 5 ? 40 : 200);
         return () => clearInterval(interval);
-    }, [failReason, booted, monitorEvents, autoMode, activeProcedure]);
+    }, [failReason, booted, monitorEvents, autoMode, activeProcedure, simSpeed]);
 
     // Global Keyboard Shortcuts
     useEffect(() => {
@@ -335,6 +343,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
         }
         audioService.play(newState ? 'breaker_close' : 'breaker_open');
         addLog(`Operator ${newState ? 'CLOSED' : 'OPENED'} Breaker ${id}`, 'ACTION');
+        setPrevBreakers({ ...state.breakers });
         setState(prev => {
             const nextState = { ...prev, breakers: { ...prev.breakers, [bid]: newState } };
             return calculateParallelPowerFlow(nextState);
@@ -360,7 +369,17 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
             if (!targetModule) return prev;
 
             if (comp === 'rectifier') {
-                if (action === 'START') targetModule.rectifier.status = ComponentStatus.STARTING;
+                if (action === 'START') {
+                    const q1Id = mod === 'module1' ? ParallelBreakerId.Q1_1 : ParallelBreakerId.Q1_2;
+                    const mainsHealthy = next.voltages.utilityInput >= 352.75 && next.voltages.utilityInput <= 477.25;
+                    if (next.faults.dcBusShortCircuit || !next.breakers[q1Id] || !mainsHealthy) {
+                        audioService.play('error');
+                        setNotification({ msg: 'Rectifier Start Blocked: Check Q1, Mains (±15%), or DC Short', type: 'error' });
+                        setTimeout(() => setNotification(null), 3000);
+                        return prev;
+                    }
+                    targetModule.rectifier.status = ComponentStatus.STARTING;
+                }
                 if (action === 'STOP') targetModule.rectifier.status = ComponentStatus.OFF;
                 if (action === 'BOOST') targetModule.rectifier.boostCharge = true;
                 if (action === 'BOOST_OFF') targetModule.rectifier.boostCharge = false;
@@ -368,7 +387,15 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                     targetModule.rectifier.status = ComponentStatus.OFF;
                 }
             } else if (comp === 'inverter') {
-                if (action === 'START') targetModule.inverter.status = ComponentStatus.STARTING;
+                if (action === 'START') {
+                    if (next.faults.dcBusShortCircuit || targetModule.dcBusVoltage < 155) {
+                        audioService.play('error');
+                        setNotification({ msg: 'Inverter Start Blocked: Low DC Bus (<155V) or DC Short Active', type: 'error' });
+                        setTimeout(() => setNotification(null), 3000);
+                        return prev;
+                    }
+                    targetModule.inverter.status = ComponentStatus.STARTING;
+                }
                 if (action === 'STOP') targetModule.inverter.status = ComponentStatus.OFF;
                 if (action === 'RESET' && targetModule.inverter.status === ComponentStatus.FAULT) {
                     targetModule.inverter.status = ComponentStatus.OFF;
@@ -582,6 +609,23 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                 ].filter(Boolean).length;
                                 return (
                                     <div className="flex items-center gap-1.5 shrink-0">
+                                        <button onClick={() => setSimSpeed(s => s === 1 ? 5 : s === 5 ? 0 : 1)} className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-bold transition-colors ${simSpeed === 0 ? 'bg-amber-700/90 border-amber-400 text-white' : simSpeed === 5 ? 'bg-purple-700/90 border-purple-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-100 hover:border-cyan-400'}`} title="Simulation Speed (1x / 5x / Pause)">
+                                            {simSpeed === 0 ? <Pause size={12} /> : <Play size={12} />}
+                                            <span>{simSpeed === 0 ? 'PAUSE' : `${simSpeed}×`}</span>
+                                        </button>
+                                        {prevBreakers && (
+                                            <button
+                                                onClick={() => {
+                                                    setState(prev => calculateParallelPowerFlow({ ...prev, breakers: prevBreakers as any }));
+                                                    setPrevBreakers(null);
+                                                    addLog('Operator UNDO last breaker action', 'ACTION');
+                                                }}
+                                                className="flex items-center gap-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-amber-400 rounded text-[11px] font-bold text-amber-300 transition-colors"
+                                                title="Undo Last Breaker Action"
+                                            >
+                                                <Undo2 size={12} /> <span className="hidden xl:inline">UNDO</span>
+                                            </button>
+                                        )}
                                         <button onClick={onReturnToMenu} className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-400 rounded text-[11px] font-bold text-white transition-colors" title="Home / Mode Selector">
                                             <Home size={13} /> <span className="hidden xl:inline">HOME</span>
                                         </button>
@@ -715,6 +759,12 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
 
                             <h3 className="text-cyan-400 font-bold mt-4 mb-2 text-xs uppercase tracking-wider border-t border-white/10 pt-2">Plant &amp; Load Lab</h3>
                             <div className="space-y-2">
+                                <VoltageControlCard
+                                    mainsV={state.controls?.mainsSetpointV ?? 415}
+                                    bypassV={state.controls?.bypassSetpointV ?? 415}
+                                    onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), mainsSetpointV: v } }))}
+                                    onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), bypassSetpointV: v } }))}
+                                />
                                 <div>
                                     <div className="flex justify-between text-[11px] mb-1">
                                         <span className="text-slate-400">System Load Demand</span>
@@ -828,6 +878,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                 state={state}
                                 vertical
                                 faultSlot={
+                                    <>
                                     <FaultDropdown
                                         options={[
                                             {
@@ -960,6 +1011,13 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                             addLog('All Parallel Faults Cleared - System Restored', 'INFO');
                                         }}
                                     />
+                                    <LHSGridControls
+                                        mainsV={state.controls?.mainsSetpointV ?? 415}
+                                        bypassV={state.controls?.bypassSetpointV ?? 415}
+                                        onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), mainsSetpointV: v } }))}
+                                        onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), bypassSetpointV: v } }))}
+                                    />
+                                    </>
                                 }
                             />
                         </div>
@@ -1055,18 +1113,61 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                             </span>
                         </div>
                     ) : (
-                        <div className="flex-1 min-h-0 overflow-hidden">
-                            <ParallelProcedurePanel
-                                procedure={activeProcedure}
-                                currentStepIndex={stepIndex}
-                                state={state}
-                                onNextStep={nextStep}
-                                onSelectProcedure={startProcedure}
-                                completed={procedureCompleted}
-                                failedReason={failReason}
-                                mistakeCount={mistakes}
-                                examMode={examMode}
-                                onToggleExamMode={() => setExamMode(m => !m)}
+                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                            <div className="flex-1 min-h-0 overflow-y-auto">
+                                <ParallelProcedurePanel
+                                    procedure={activeProcedure}
+                                    currentStepIndex={stepIndex}
+                                    state={state}
+                                    onNextStep={nextStep}
+                                    onSelectProcedure={startProcedure}
+                                    completed={procedureCompleted}
+                                    failedReason={failReason}
+                                    mistakeCount={mistakes}
+                                    examMode={examMode}
+                                    onToggleExamMode={() => setExamMode(m => !m)}
+                                />
+                            </div>
+                            <SyncOscilloscope
+                                maxPhaseDiffDeg={Math.max(
+                                    Math.abs(state.modules.module1.staticSwitch.syncError),
+                                    Math.abs(((state.voltages.loadPhase - state.voltages.bypassPhase + 540) % 360) - 180)
+                                )}
+                                maxFreqDiffHz={Math.max(
+                                    Math.abs(state.modules.module1.inverter.freq - state.modules.module2.inverter.freq),
+                                    Math.abs(state.frequencies.load - state.frequencies.utility)
+                                )}
+                                bypassSecVolts={state.voltages.bypassInput * (110 / 415)}
+                                traces={[
+                                    {
+                                        id: 'MOD1',
+                                        label: 'MOD 1',
+                                        volts: state.modules.module1.inverter.voltageOut,
+                                        phaseOffsetDeg: 0,
+                                        color: '#22d3ee',
+                                    },
+                                    {
+                                        id: 'MOD2',
+                                        label: 'MOD 2',
+                                        volts: state.modules.module2.inverter.voltageOut,
+                                        phaseOffsetDeg: state.modules.module1.staticSwitch.syncError,
+                                        color: '#34d399',
+                                    },
+                                    {
+                                        id: 'BYP',
+                                        label: 'BYP TR',
+                                        volts: state.voltages.bypassInput * (110 / 415),
+                                        phaseOffsetDeg: ((state.voltages.loadPhase - state.voltages.bypassPhase + 540) % 360) - 180,
+                                        color: '#f59e0b',
+                                    },
+                                    {
+                                        id: 'BUS',
+                                        label: 'LOAD',
+                                        volts: state.voltages.loadBus,
+                                        phaseOffsetDeg: 0,
+                                        color: '#a855f7',
+                                    },
+                                ]}
                             />
                         </div>
                     )}

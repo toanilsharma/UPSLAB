@@ -13,7 +13,7 @@ export class DualUPSController {
         if (isClosing && state.faults.dcBusBShortCircuit && (breakerId === DualBreakerId.Q1_B || breakerId === DualBreakerId.QF1_B)) {
             return { allowed: false, reason: 'LOCKOUT (ANSI 50/76): Cannot close Train B breaker onto active DC Bus-B Short Circuit.' };
         }
-        if (isClosing && state.faults.busAShortCircuit && (breakerId === DualBreakerId.Q4_A || breakerId === DualBreakerId.Q3_A)) {
+        if (isClosing && state.faults.busAShortCircuit && (breakerId === DualBreakerId.Q4_A || breakerId === DualBreakerId.Q3_A || breakerId === DualBreakerId.CB_DSTS_MBP)) {
             return { allowed: false, reason: 'LOCKOUT (ANSI 50): Cannot close Train A output onto active ACDB-A Short Circuit.' };
         }
         if (isClosing && state.faults.busBShortCircuit && (breakerId === DualBreakerId.Q4_B || breakerId === DualBreakerId.Q3_B)) {
@@ -113,7 +113,7 @@ export class DualUPSController {
             if (s.overloadTimer <= 0) {
                 s.overloadTimer = undefined;
                 if (s.trains.trainA.inverter.loadPct > 105) {
-                    if (s.voltages.bypassAInput > 400 && s.breakers[DualBreakerId.Q2_A]) {
+                    if (s.voltages.bypassAInput >= 373.5 && s.voltages.bypassAInput <= 456.5 && s.breakers[DualBreakerId.Q2_A]) {
                         s.trains.trainA.staticSwitch.mode = 'BYPASS';
                         s.trains.trainA.staticSwitch.forceBypass = true;
                     } else {
@@ -121,7 +121,7 @@ export class DualUPSController {
                     }
                 }
                 if (s.trains.trainB.inverter.loadPct > 105) {
-                    if (s.voltages.bypassBInput > 400 && s.breakers[DualBreakerId.Q2_B]) {
+                    if (s.voltages.bypassBInput >= 373.5 && s.voltages.bypassBInput <= 456.5 && s.breakers[DualBreakerId.Q2_B]) {
                         s.trains.trainB.staticSwitch.mode = 'BYPASS';
                         s.trains.trainB.staticSwitch.forceBypass = true;
                     } else {

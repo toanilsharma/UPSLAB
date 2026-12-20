@@ -30,12 +30,14 @@ export class UPSController {
         const comps = nextState.components;
         const voltages = nextState.voltages;
 
-        // --- ELECTRICAL STATUS FLAGS ---
-        const MAINS_OK = voltages.utilityInput > 400;
-        const BYPASS_OK = voltages.bypassInput > 400 && b.Q2;
+        // --- ELECTRICAL STATUS FLAGS (IEC 62040-3 ±15% Rectifier, ±10% Bypass) ---
+        const RECT_ON = comps.rectifier.status === ComponentStatus.NORMAL;
+        const MAINS_OK = RECT_ON
+            ? (voltages.utilityInput >= 352.75 && voltages.utilityInput <= 477.25)
+            : (voltages.utilityInput >= 365 && voltages.utilityInput <= 465);
+        const BYPASS_OK = voltages.bypassInput >= 373.5 && voltages.bypassInput <= 456.5 && b.Q2;
         const DC_OK = voltages.dcBus > 155; // 220V DC system
         const BATTERY_SOC = nextState.battery.chargeLevel;
-        const RECT_ON = comps.rectifier.status === ComponentStatus.NORMAL;
         const INV_ON = comps.inverter.status === ComponentStatus.NORMAL;
         const STS_INV = comps.staticSwitch.mode === 'INVERTER';
         const STS_BYPASS = comps.staticSwitch.mode === 'BYPASS';
@@ -327,7 +329,7 @@ export class UPSController {
             case UPSCommand.RECT_ON:
                 if (next.faults.dcBusShortCircuit) {
                     logMsg = 'LOCKOUT: Cannot Start Rectifier (DC Short Circuit Active)';
-                } else if (next.voltages.utilityInput > 0 && next.breakers.Q1) {
+                } else if (next.voltages.utilityInput >= 352.75 && next.voltages.utilityInput <= 477.25 && next.breakers.Q1) {
                     next.components.rectifier.status = ComponentStatus.STARTING;
                     logMsg = 'COMMAND: Rectifier Start Initiated';
                 } else {
@@ -366,7 +368,7 @@ export class UPSController {
                 next.components.inverter.status = ComponentStatus.OFF;
                 next.alarms.push('INVERTER OFF');
 
-                const Q2_HEALTHY = next.breakers.Q2 && next.voltages.bypassInput > 400;
+                const Q2_HEALTHY = next.breakers.Q2 && next.voltages.bypassInput >= 373.5 && next.voltages.bypassInput <= 456.5;
                 if (next.components.staticSwitch.mode === 'INVERTER') {
                     if (Q2_HEALTHY) {
                         next.components.staticSwitch.mode = 'BYPASS';
@@ -390,6 +392,11 @@ export class UPSController {
                 break;
 
             case UPSCommand.RETURN_MAINT:
+                if (next.breakers.Q3 && !next.breakers.Q4) {
+                    logMsg = 'LOCKOUT: Close Q4 before returning STS from Maintenance Bypass (Q3)';
+                    next.alarms.push('INTERLOCK: CLOSE Q4 BEFORE RETURN FROM Q3');
+                    break;
+                }
                 next.components.staticSwitch.forceBypass = false;
                 logMsg = 'COMMAND: Return from Maintenance';
                 break;

@@ -140,6 +140,8 @@ export interface ParallelSimulationState {
         nonLinearLoad: boolean;
         gensetMode: boolean;
         hvacFailure?: boolean;
+        mainsSetpointV?: number;
+        bypassSetpointV?: number;
     };
     alarms: string[];
     lastTick: number;

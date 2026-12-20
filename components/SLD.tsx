@@ -109,7 +109,7 @@ const StaticSwitchInternal = ({ mode, syncStatus, bypassLive = true, invLive = t
                 <line x1="2" y1="-8" x2="6" y2="-12" stroke={bypFired ? '#fef08a' : offColor} strokeWidth="1.2" />
                 {bypFired && <circle cx="6" cy="-12" r="2" fill="#fef08a" className="animate-ping" />}
             </g>
-            <text x="14" y="-5" className={`text-[7px] font-mono font-bold ${bypFired ? 'fill-amber-300' : 'fill-slate-600'}`}>{bypFired ? 'ON' : 'OFF'}</text>
+            <text x="14" y="-5" className={`text-[8.5px] font-mono font-bold ${bypFired ? 'fill-amber-300' : 'fill-slate-400'}`}>{bypFired ? 'ON' : 'OFF'}</text>
 
             {/* Anti-Parallel SCR Thyristor Pair - INVERTER (with Gate Trigger) */}
             <g transform="translate(3, 28) rotate(-40)">
@@ -120,7 +120,7 @@ const StaticSwitchInternal = ({ mode, syncStatus, bypassLive = true, invLive = t
                 <line x1="2" y1="8" x2="6" y2="12" stroke={invFired ? '#86efac' : offColor} strokeWidth="1.2" />
                 {invFired && <circle cx="6" cy="12" r="2" fill="#86efac" className="animate-ping" />}
             </g>
-            <text x="14" y="42" className={`text-[7px] font-mono font-bold ${invFired ? 'fill-green-300' : 'fill-slate-600'}`}>{invFired ? 'ON' : 'OFF'}</text>
+            <text x="14" y="42" className={`text-[8.5px] font-mono font-bold ${invFired ? 'fill-green-300' : 'fill-slate-400'}`}>{invFired ? 'ON' : 'OFF'}</text>
 
             {/* Common Output Point & Bus */}
             <circle cx="18" cy="15" r="3.5" fill="white" />
@@ -351,8 +351,8 @@ const LCFilter = ({ x, y, color, spec, label, fault = false }: { x: number; y: n
         <line x1="0" y1="2" x2="0" y2="9" stroke={fault ? '#ef4444' : color} strokeWidth="1.1" />
         <line x1="-5" y1="9" x2="5" y2="9" stroke={fault ? '#ef4444' : color} strokeWidth="1.4" />
         <line x1="-5" y1="12" x2="5" y2="12" stroke={fault ? '#ef4444' : color} strokeWidth="1.4" />
-        <text x="0" y="-12" textAnchor="middle" className="fill-slate-300 text-[6.5px] font-mono font-bold">{label}</text>
-        <text x="0" y="20" textAnchor="middle" className="fill-cyan-300/80 text-[6px] font-mono">{spec}</text>
+        <text x="0" y="-13" textAnchor="middle" className="fill-slate-200 text-[8.5px] font-mono font-bold">{label}</text>
+        <text x="0" y="22" textAnchor="middle" className="fill-cyan-300 text-[7.5px] font-mono font-bold">{spec}</text>
     </g>
 );
 
@@ -652,16 +652,22 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 {/* Input Feeds */}
                 <PowerLine d="M50,140 L160,140" energized={utilityLive} voltageLevel="415V" thick currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
                 <ThreePhaseTick x={70} y={140} color="#38bdf8" />
-                <circle cx="42" cy="121" r="3.5" fill={utilityLive ? '#22c55e' : '#ef4444'} />
-                <text x="50" y="125" className={`text-xs font-bold ${utilityLive ? 'fill-sky-400' : 'fill-slate-500'}`}>UTILITY INPUT {utilityLive ? '415V (LIVE)' : '0V (OFF)'}</text>
+                <circle cx="42" cy="121" r="3.5" fill={utilityLive ? (voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? '#22c55e' : '#ef4444') : '#ef4444'} />
+                <text x="50" y="125" className={`text-[10.5px] font-bold ${utilityLive ? (voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? 'fill-sky-400' : 'fill-red-400') : 'fill-slate-500'}`}>
+                    UTILITY {utilityLive ? `${voltages.utilityInput.toFixed(0)}V ${voltages.utilityInput < 353 ? '(UV)' : voltages.utilityInput > 477 ? '(OV)' : '(LIVE)'}` : '0V (OFF)'}
+                </text>
 
                 {/* Single Common Bypass Step-Down Transformer (415V -> 110V) feeding both Q3 & Q2 - Always charged when bypass live */}
                 <PowerLine d="M50,80 L82,80" energized={bypassLive} voltageLevel="415V" currentFlow={bypassLive && (bypassPostQ2 || q3Live) ? Math.max(25, outputAmps) : (bypassLive ? 15 : 0)} />
                 <ThreePhaseTick x={64} y={80} color="#38bdf8" />
                 <PowerLine d="M102,80 L160,80" energized={bypassLive} voltageLevel="BYP" warning currentFlow={bypassPostQ2 && !stsInverter && !q3Live ? outputAmps : 0} />
-                <text x="142" y="96" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
-                <circle cx="28" cy="50" r="3.5" fill={bypassLive ? '#22c55e' : '#ef4444'} />
-                <text x="36" y="54" className={`text-[11px] font-bold ${bypassLive ? 'fill-sky-400' : 'fill-slate-500'}`}>BYPASS {bypassLive ? '415V (LIVE)' : '0V (OFF)'}</text>
+                <text x="142" y="96" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${bypassLive && (voltages.bypassInput < 374 || voltages.bypassInput > 456) ? 'fill-red-400' : 'fill-amber-300'}`}>
+                    {(voltages.bypassInput * (110 / 415)).toFixed(0)}V BYP
+                </text>
+                <circle cx="28" cy="50" r="3.5" fill={bypassLive ? (voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '#22c55e' : '#f59e0b') : '#ef4444'} />
+                <text x="36" y="54" className={`text-[11px] font-bold ${bypassLive ? (voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? 'fill-sky-400' : 'fill-amber-300') : 'fill-slate-500'}`}>
+                    BYPASS {bypassLive ? `${voltages.bypassInput.toFixed(0)}V ${voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '(LIVE)' : '(OOT)'}` : '0V (OFF)'}
+                </text>
 
                 {/* Rectifier Section */}
                 <PowerLine d="M160,140 L220,140" energized={inputToRect} voltageLevel="415V" currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
@@ -730,7 +736,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 {/* Load Bus */}
                 <Node x={620} y={110} />
                 <PowerLine d="M620,110 L790,110" energized={loadLive} voltageLevel={q3Live || !stsInverter ? 'BYP' : '110V'} thick currentFlow={loadLive ? outputAmps : 0} />
-                <ThreePhaseTick x={720} y={110} color="#4ade80" />
+                <ThreePhaseTick x={720} y={110} color={q3Live || !stsInverter ? '#f59e0b' : '#4ade80'} />
                 {faults.outputShortCircuit && (
                     <g transform="translate(720, 90)">
                         <rect x="-48" y="-9" width="96" height="16" rx="3" fill="#7f1d1d" stroke="#ef4444" strokeWidth="1.5" className="animate-pulse" />

@@ -47,7 +47,7 @@ const Transformer = ({ x, y, energized = false }: { x: number; y: number; energi
         <line x1="10" y1="8" x2="10" y2="14" stroke="#22c55e" strokeWidth="1.2" />
         <line x1="6" y1="14" x2="14" y2="14" stroke="#22c55e" strokeWidth="1.2" />
         {energized && (
-            <text x="0" y="-12" textAnchor="middle" className="fill-amber-300 text-[6.5px] font-mono font-bold">CHARGED</text>
+            <text x="0" y="-13" textAnchor="middle" className="fill-amber-300 text-[8.5px] font-mono font-bold">CHARGED</text>
         )}
     </g>
 );
@@ -69,8 +69,8 @@ const LCFilter = ({ x, y, color, spec, label, fault = false }: { x: number; y: n
         <line x1="0" y1="2" x2="0" y2="8" stroke={fault ? '#ef4444' : color} strokeWidth="1" />
         <line x1="-4" y1="8" x2="4" y2="8" stroke={fault ? '#ef4444' : color} strokeWidth="1.3" />
         <line x1="-4" y1="11" x2="4" y2="11" stroke={fault ? '#ef4444' : color} strokeWidth="1.3" />
-        <text x="0" y="-11" textAnchor="middle" className="fill-slate-300 text-[6px] font-mono font-bold">{label}</text>
-        <text x="0" y="18" textAnchor="middle" className="fill-cyan-300/80 text-[5.5px] font-mono">{spec}</text>
+        <text x="0" y="-12" textAnchor="middle" className="fill-slate-200 text-[8px] font-mono font-bold">{label}</text>
+        <text x="0" y="21" textAnchor="middle" className="fill-cyan-300 text-[7px] font-mono font-bold">{spec}</text>
     </g>
 );
 
@@ -426,7 +426,7 @@ const StaticSwitchInternal = ({ mode, inFlowing, byFlowing, isIsolated, bypassLi
                 <line x1="2" y1="-7" x2="5" y2="-11" stroke={bypFired ? '#fef08a' : offColor} strokeWidth="1.2" />
                 {bypFired && <circle cx="5" cy="-11" r="2" fill="#fef08a" className="animate-ping" />}
             </g>
-            <text x="10" y="-26" className={`text-[7px] font-mono font-bold ${bypFired ? 'fill-amber-300' : 'fill-slate-600'}`}>{bypFired ? 'ON' : 'OFF'}</text>
+            <text x="10" y="-26" className={`text-[8.5px] font-mono font-bold ${bypFired ? 'fill-amber-300' : 'fill-slate-400'}`}>{bypFired ? 'ON' : 'OFF'}</text>
 
             {/* Anti-Parallel SCR Pair - INVERTER */}
             <g transform="translate(-8, 12)">
@@ -436,7 +436,7 @@ const StaticSwitchInternal = ({ mode, inFlowing, byFlowing, isIsolated, bypassLi
                 <line x1="2" y1="7" x2="5" y2="11" stroke={invFired ? '#86efac' : offColor} strokeWidth="1.2" />
                 {invFired && <circle cx="5" cy="11" r="2" fill="#86efac" className="animate-ping" />}
             </g>
-            <text x="10" y="25" className={`text-[7px] font-mono font-bold ${invFired ? 'fill-green-300' : 'fill-slate-600'}`}>{invFired ? 'ON' : 'OFF'}</text>
+            <text x="10" y="25" className={`text-[8.5px] font-mono font-bold ${invFired ? 'fill-green-300' : 'fill-slate-400'}`}>{invFired ? 'ON' : 'OFF'}</text>
 
             {/* Common Output Point */}
             <circle cx="12" cy="12" r="3.5" fill="white" />
@@ -604,13 +604,15 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <text x="48" y="25" textAnchor="middle" className="fill-cyan-300 text-[12px] font-black">MODULE 1</text>
 
                     {/* Input source labels with LIVE / 0V indicator dot */}
-                    <rect x="5" y="40" width="75" height="24" rx="2" fill={voltages.bypassInput > 50 ? '#78350f' : '#1e293b'} fillOpacity="0.45" stroke={voltages.bypassInput > 50 ? '#f59e0b' : '#475569'} strokeWidth="1" />
-                    <circle cx="13" cy="52" r="3" fill={voltages.bypassInput > 50 ? '#22c55e' : '#ef4444'} />
-                    <text x="46" y="56" textAnchor="middle" className={`text-[11px] font-bold ${voltages.bypassInput > 50 ? 'fill-amber-300' : 'fill-slate-500'}`}>UTILITY-B</text>
+                    <rect x="5" y="40" width="75" height="24" rx="2" fill={voltages.bypassInput > 50 ? '#78350f' : '#1e293b'} fillOpacity="0.45" stroke={voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '#f59e0b' : voltages.bypassInput > 50 ? '#ef4444' : '#475569'} strokeWidth="1" />
+                    <circle cx="13" cy="52" r="3" fill={voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '#22c55e' : voltages.bypassInput > 50 ? '#f59e0b' : '#ef4444'} />
+                    <text x="46" y="51" textAnchor="middle" className={`text-[8.5px] font-bold ${voltages.bypassInput > 50 ? 'fill-amber-300' : 'fill-slate-500'}`}>UTILITY-B</text>
+                    <text x="46" y="61" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? 'fill-amber-200' : voltages.bypassInput > 50 ? 'fill-red-400' : 'fill-slate-500'}`}>{voltages.bypassInput.toFixed(0)}V</text>
 
-                    <rect x="5" y="100" width="75" height="24" rx="2" fill={voltages.utilityInput > 50 ? '#164e63' : '#1e293b'} fillOpacity="0.45" stroke={voltages.utilityInput > 50 ? '#22d3ee' : '#475569'} strokeWidth="1" />
-                    <circle cx="13" cy="112" r="3" fill={voltages.utilityInput > 50 ? '#22c55e' : '#ef4444'} />
-                    <text x="46" y="116" textAnchor="middle" className={`text-[11px] font-bold ${voltages.utilityInput > 50 ? 'fill-cyan-300' : 'fill-slate-500'}`}>UTILITY-A</text>
+                    <rect x="5" y="100" width="75" height="24" rx="2" fill={voltages.utilityInput > 50 ? '#164e63' : '#1e293b'} fillOpacity="0.45" stroke={voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? '#22d3ee' : voltages.utilityInput > 50 ? '#ef4444' : '#475569'} strokeWidth="1" />
+                    <circle cx="13" cy="112" r="3" fill={voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? '#22c55e' : '#ef4444'} />
+                    <text x="46" y="111" textAnchor="middle" className={`text-[8.5px] font-bold ${voltages.utilityInput > 50 ? 'fill-cyan-300' : 'fill-slate-500'}`}>UTILITY-A</text>
+                    <text x="46" y="121" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? 'fill-cyan-200' : voltages.utilityInput > 50 ? 'fill-red-400' : 'fill-slate-500'}`}>{voltages.utilityInput.toFixed(0)}V</text>
 
                     {/* BYPASS PATH (y=52) - Primary 415V (Cyan) -> Charged Transformer -> Secondary 110V (Amber); flow ONLY when STS is in BYPASS */}
                     <PowerLine d="M80,52 L96,52" energized={voltages.bypassInput > 50} voltageLevel="415V" thick />
@@ -619,7 +621,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'Bypass Isolation Transformer (415V/110V)', metrics: voltages.bypassInput > 50 ? '415V → 110V AC (CHARGED)' : '0V' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
                     </g>
-                    <text x="160" y="68" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
+                    <text x="160" y="68" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.bypassInput > 50 && (voltages.bypassInput < 374 || voltages.bypassInput > 456) ? 'fill-red-400' : 'fill-amber-300'}`}>{(voltages.bypassInput * (110 / 415)).toFixed(0)}V BYP</text>
                     <ThreePhaseTick x={86} y={52} color="#38bdf8" />
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1] && modules.module1.staticSwitch.mode === 'BYPASS' && !modules.module1.staticSwitch.isIsolated} />
                     <FlowIndicator d="M244,52 L500,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1] && modules.module1.staticSwitch.mode === 'BYPASS' && !modules.module1.staticSwitch.isIsolated} />
@@ -635,8 +637,8 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'M1 AC Input Harmonic Filter', metrics: '0.45mH / 60µF · IEEE 519 <5% THDi' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={197} y={112} color={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1] ? '#38bdf8' : '#64748b'} label="AC FLT" spec="0.45mH/60µF" />
                     </g>
-                    <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
-                    <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
+                    <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1] && modules.module1.rectifier.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1] && modules.module1.rectifier.status === ComponentStatus.NORMAL} />
 
                     {/* RECTIFIER */}
                     <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module1.rectifier" status={modules.module1.rectifier.status} timer={modules.module1.rectifier.startTimer} isHighlighted={highlightTarget === 'module1.rectifier'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
@@ -767,13 +769,15 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <text x="48" y="25" textAnchor="middle" className="fill-cyan-300 text-[12px] font-black">MODULE 2</text>
 
                     {/* Input source labels with LIVE / 0V indicator dot */}
-                    <rect x="5" y="40" width="75" height="24" rx="2" fill={voltages.bypassInput > 50 ? '#78350f' : '#1e293b'} fillOpacity="0.45" stroke={voltages.bypassInput > 50 ? '#f59e0b' : '#475569'} strokeWidth="1" />
-                    <circle cx="13" cy="52" r="3" fill={voltages.bypassInput > 50 ? '#22c55e' : '#ef4444'} />
-                    <text x="46" y="56" textAnchor="middle" className={`text-[11px] font-bold ${voltages.bypassInput > 50 ? 'fill-amber-300' : 'fill-slate-500'}`}>UTILITY-B</text>
+                    <rect x="5" y="40" width="75" height="24" rx="2" fill={voltages.bypassInput > 50 ? '#78350f' : '#1e293b'} fillOpacity="0.45" stroke={voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '#f59e0b' : voltages.bypassInput > 50 ? '#ef4444' : '#475569'} strokeWidth="1" />
+                    <circle cx="13" cy="52" r="3" fill={voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? '#22c55e' : voltages.bypassInput > 50 ? '#f59e0b' : '#ef4444'} />
+                    <text x="46" y="51" textAnchor="middle" className={`text-[8.5px] font-bold ${voltages.bypassInput > 50 ? 'fill-amber-300' : 'fill-slate-500'}`}>UTILITY-B</text>
+                    <text x="46" y="61" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.bypassInput >= 374 && voltages.bypassInput <= 456 ? 'fill-amber-200' : voltages.bypassInput > 50 ? 'fill-red-400' : 'fill-slate-500'}`}>{voltages.bypassInput.toFixed(0)}V</text>
 
-                    <rect x="5" y="100" width="75" height="24" rx="2" fill={voltages.utilityInput > 50 ? '#164e63' : '#1e293b'} fillOpacity="0.45" stroke={voltages.utilityInput > 50 ? '#22d3ee' : '#475569'} strokeWidth="1" />
-                    <circle cx="13" cy="112" r="3" fill={voltages.utilityInput > 50 ? '#22c55e' : '#ef4444'} />
-                    <text x="46" y="116" textAnchor="middle" className={`text-[11px] font-bold ${voltages.utilityInput > 50 ? 'fill-cyan-300' : 'fill-slate-500'}`}>UTILITY-A</text>
+                    <rect x="5" y="100" width="75" height="24" rx="2" fill={voltages.utilityInput > 50 ? '#164e63' : '#1e293b'} fillOpacity="0.45" stroke={voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? '#22d3ee' : voltages.utilityInput > 50 ? '#ef4444' : '#475569'} strokeWidth="1" />
+                    <circle cx="13" cy="112" r="3" fill={voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? '#22c55e' : '#ef4444'} />
+                    <text x="46" y="111" textAnchor="middle" className={`text-[8.5px] font-bold ${voltages.utilityInput > 50 ? 'fill-cyan-300' : 'fill-slate-500'}`}>UTILITY-A</text>
+                    <text x="46" y="121" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.utilityInput >= 353 && voltages.utilityInput <= 477 ? 'fill-cyan-200' : voltages.utilityInput > 50 ? 'fill-red-400' : 'fill-slate-500'}`}>{voltages.utilityInput.toFixed(0)}V</text>
 
                     {/* BYPASS PATH - Primary 415V (Cyan) -> Charged Transformer -> Secondary 110V (Amber); flow ONLY when STS is in BYPASS */}
                     <PowerLine d="M80,52 L96,52" energized={voltages.bypassInput > 50} voltageLevel="415V" thick />
@@ -782,7 +786,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'Bypass Isolation Transformer (415V/110V)', metrics: voltages.bypassInput > 50 ? '415V → 110V AC (CHARGED)' : '0V' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
                     </g>
-                    <text x="160" y="68" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
+                    <text x="160" y="68" textAnchor="middle" className={`text-[8.5px] font-mono font-bold ${voltages.bypassInput > 50 && (voltages.bypassInput < 374 || voltages.bypassInput > 456) ? 'fill-red-400' : 'fill-amber-300'}`}>{(voltages.bypassInput * (110 / 415)).toFixed(0)}V BYP</text>
                     <ThreePhaseTick x={86} y={52} color="#38bdf8" />
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2] && modules.module2.staticSwitch.mode === 'BYPASS' && !modules.module2.staticSwitch.isIsolated} />
                     <FlowIndicator d="M244,52 L500,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2] && modules.module2.staticSwitch.mode === 'BYPASS' && !modules.module2.staticSwitch.isIsolated} />
@@ -798,8 +802,8 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'M2 AC Input Harmonic Filter', metrics: '0.45mH / 60µF · IEEE 519 <5% THDi' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={197} y={112} color={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2] ? '#38bdf8' : '#64748b'} label="AC FLT" spec="0.45mH/60µF" />
                     </g>
-                    <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
-                    <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
+                    <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2] && modules.module2.rectifier.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2] && modules.module2.rectifier.status === ComponentStatus.NORMAL} />
 
                     {/* RECTIFIER */}
                     <ComponentBox x={230} y={88} w={50} h={48} label="RECT" type="module2.rectifier" status={modules.module2.rectifier.status} timer={modules.module2.rectifier.startTimer} isHighlighted={highlightTarget === 'module2.rectifier'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
@@ -945,33 +949,42 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                         </g>
                     )}
 
-                    {/* Bus bar (Green on Inverter, Amber on Bypass/Maint, Slate when Dead) */}
+                    {/* Bus bar & Load branches (Green on Inverter, Amber on Bypass/Maint, Red-Pulse on Mixed Fault, Slate when Dead) */}
                     {(() => {
-                        const onBypass = breakers[ParallelBreakerId.Q3_1] || breakers[ParallelBreakerId.Q3_2] || modules.module1.staticSwitch.mode === 'BYPASS' && modules.module2.staticSwitch.mode === 'BYPASS';
-                        const busColor = voltages.loadBus > 50 ? (onBypass ? "#ea580c" : "#22c55e") : "#475569";
+                        const m1Byp = breakers[ParallelBreakerId.Q3_1] || (breakers[ParallelBreakerId.Q4_1] && modules.module1.staticSwitch.mode === 'BYPASS');
+                        const m2Byp = breakers[ParallelBreakerId.Q3_2] || (breakers[ParallelBreakerId.Q4_2] && modules.module2.staticSwitch.mode === 'BYPASS');
+                        const m1Inv = !m1Byp && breakers[ParallelBreakerId.Q4_1] && modules.module1.inverter.status === ComponentStatus.NORMAL;
+                        const m2Inv = !m2Byp && breakers[ParallelBreakerId.Q4_2] && modules.module2.inverter.status === ComponentStatus.NORMAL;
+                        const mixedMode = (m1Byp || m2Byp) && (m1Inv || m2Inv);
+                        const onBypass = m1Byp || m2Byp;
+                        const busColor = voltages.loadBus > 50 ? (mixedMode ? "#ef4444" : onBypass ? "#f59e0b" : "#22c55e") : "#475569";
+                        const busLevel: 'BYP' | '110V' = onBypass ? 'BYP' : '110V';
+                        const dotColor = mixedMode ? '#f87171' : onBypass ? '#fbbf24' : '#22c55e';
                         return (
                             <>
-                                <rect x="36" y="180" width="8" height="160" fill={busColor} rx="2" />
-                                <text x="54" y="260" textAnchor="middle" transform="rotate(-90, 54, 260)" className={`text-[9px] font-mono font-bold tracking-widest ${voltages.loadBus > 50 ? (onBypass ? 'fill-orange-400' : 'fill-green-400') : 'fill-slate-500'}`}>800A BUS</text>
+                                <rect x="36" y="180" width="8" height="160" fill={busColor} rx="2" className={mixedMode ? 'animate-pulse' : ''} />
+                                <text x="54" y="260" textAnchor="middle" transform="rotate(-90, 54, 260)" className={`text-[9px] font-mono font-bold tracking-widest ${voltages.loadBus > 50 ? (mixedMode ? 'fill-red-400 animate-pulse' : onBypass ? 'fill-amber-400' : 'fill-green-400') : 'fill-slate-500'}`}>
+                                    {mixedMode ? 'MIXED FAULT' : '800A BUS'}
+                                </text>
+
+                                {/* Load 1 branch */}
+                                <PowerLine d="M40,220 L76,220" energized={voltages.loadBus > 50} voltageLevel={busLevel} thick={false} />
+                                <FlowIndicator d="M40,220 L76,220" energized={voltages.loadBus > 50} color={dotColor} />
+                                <Breaker id={ParallelBreakerId.Load1} x={100} y={220} label="CB-L1" isOpen={!breakers[ParallelBreakerId.Load1]} isEnergized={voltages.loadBus > 50} ansiColors={ansiColors} onClick={() => onBreakerToggle(ParallelBreakerId.Load1)} />
+                                <AmpRating x={100} y={246} rating="400A" />
+                                <PowerLine d="M124,220 L180,220" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} voltageLevel={busLevel} />
+                                <FlowIndicator d="M124,220 L180,220" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} color={dotColor} />
+
+                                {/* Load 2 branch */}
+                                <PowerLine d="M40,300 L76,300" energized={voltages.loadBus > 50} voltageLevel={busLevel} thick={false} />
+                                <FlowIndicator d="M40,300 L76,300" energized={voltages.loadBus > 50} color={dotColor} />
+                                <Breaker id={ParallelBreakerId.Load2} x={100} y={300} label="CB-L2" isOpen={!breakers[ParallelBreakerId.Load2]} isEnergized={voltages.loadBus > 50} ansiColors={ansiColors} onClick={() => onBreakerToggle(ParallelBreakerId.Load2)} />
+                                <AmpRating x={100} y={326} rating="300A" />
+                                <PowerLine d="M124,300 L180,300" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} voltageLevel={busLevel} />
+                                <FlowIndicator d="M124,300 L180,300" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} color={dotColor} />
                             </>
                         );
                     })()}
-
-                    {/* Load 1 branch */}
-                    <PowerLine d="M40,220 L76,220" energized={voltages.loadBus > 50} thick={false} />
-                    <FlowIndicator d="M40,220 L76,220" energized={voltages.loadBus > 50} />
-                    <Breaker id={ParallelBreakerId.Load1} x={100} y={220} label="CB-L1" isOpen={!breakers[ParallelBreakerId.Load1]} isEnergized={voltages.loadBus > 50} ansiColors={ansiColors} onClick={() => onBreakerToggle(ParallelBreakerId.Load1)} />
-                    <AmpRating x={100} y={246} rating="400A" />
-                    <PowerLine d="M124,220 L180,220" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} />
-                    <FlowIndicator d="M124,220 L180,220" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} />
-
-                    {/* Load 2 branch */}
-                    <PowerLine d="M40,300 L76,300" energized={voltages.loadBus > 50} thick={false} />
-                    <FlowIndicator d="M40,300 L76,300" energized={voltages.loadBus > 50} />
-                    <Breaker id={ParallelBreakerId.Load2} x={100} y={300} label="CB-L2" isOpen={!breakers[ParallelBreakerId.Load2]} isEnergized={voltages.loadBus > 50} ansiColors={ansiColors} onClick={() => onBreakerToggle(ParallelBreakerId.Load2)} />
-                    <AmpRating x={100} y={326} rating="300A" />
-                    <PowerLine d="M124,300 L180,300" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} />
-                    <FlowIndicator d="M124,300 L180,300" energized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} />
                 </g>
 
                 {/* Load equipment */}

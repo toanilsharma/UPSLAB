@@ -172,7 +172,7 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
 
             const utilVoltage = s.voltages.utilityInput;
             // Scale amplitude to leave clear HUD band at top & H1..H7 bars at bottom-left
-            const utilAmp = utilVoltage > 50 ? ih * 0.19 : 0; 
+            const utilAmp = utilVoltage > 10 ? Math.min(ih * 0.24, (utilVoltage / 415) * (ih * 0.19)) : 0;
             const inputTHD = utilVoltage > 50 ? (s.controls?.nonLinearLoad ?? true ? 5.8 : 4.2) : 0;
             
             drawDistortedWave(inputCtx, ih * 0.56, utilAmp, '#f59e0b', timeRef.current, true);
@@ -234,7 +234,7 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
             } else {
                 const outputIsClean = (s.components.staticSwitch.mode !== 'BYPASS') && (s.components.inverter.status === ComponentStatus.NORMAL);
                 const loadVoltage = s.voltages.loadBus;
-                const loadAmp = loadVoltage > 50 ? oh * 0.19 : 0;
+                const loadAmp = loadVoltage > 10 ? Math.min(oh * 0.24, (loadVoltage / 110) * (oh * 0.19)) : 0;
                 const outputTHD = loadVoltage > 50 ? (outputIsClean ? (s.controls?.nonLinearLoad ? 1.8 : 1.1) : inputTHD) : 0;
                 const outputColor = outputIsClean ? '#22c55e' : '#f59e0b'; // Green or Amber
 

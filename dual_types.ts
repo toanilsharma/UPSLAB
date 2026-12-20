@@ -125,6 +125,8 @@ export interface DualSimulationState {
         nonLinearLoad: boolean;
         gensetMode: boolean;
         hvacFailure: boolean;
+        mainsSetpointV?: number;
+        bypassSetpointV?: number;
     };
     alarms: string[];
     lastTick: number;
