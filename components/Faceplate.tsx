@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { BatteryDischargeCurve } from './BatteryDischargeCurve';
 import { ComponentDetail, ComponentStatus } from '../types';
 
 interface FaceplateProps {
@@ -146,9 +147,12 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                 {/* Controls */}
                 <div className="grid grid-cols-2 gap-3">
                     {type === 'battery' ? (
-                        <button onClick={onClose} className="col-span-2 bg-slate-700 hover:bg-cyan-600 text-white py-2.5 rounded text-xs font-bold border border-slate-600 transition-colors">
-                            CLOSE DIAGNOSTICS
-                        </button>
+                        <div className="col-span-2 space-y-2">
+                            <BatteryDischargeCurve chargeLevel={data.chargeLevel} currentAmps={data.current} tempC={data.temp} soh={data.soh} />
+                            <button onClick={onClose} className="w-full bg-slate-700 hover:bg-cyan-600 text-white py-2 rounded text-xs font-bold border border-slate-600 transition-colors">
+                                CLOSE DIAGNOSTICS
+                            </button>
+                        </div>
                     ) : type === 'staticSwitch' ? (
                          <>
                             <button onClick={() => onAction('TO_INVERTER')} className="bg-slate-700 hover:bg-cyan-600 text-white py-2 rounded text-xs font-bold border border-slate-600 transition-colors">

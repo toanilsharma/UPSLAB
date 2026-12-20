@@ -1,6 +1,7 @@
 import React from 'react';
 import { DualSimulationState, DualBreakerId, ComponentStatus } from '../dual_types';
 import { X, Power, RefreshCw, ArrowLeftRight } from 'lucide-react';
+import { BatteryDischargeCurve } from './BatteryDischargeCurve';
 
 interface DualFaceplateProps {
     componentId: string | null;
@@ -80,6 +81,12 @@ export const DualFaceplate: React.FC<DualFaceplateProps> = ({ componentId, state
                         >
                             AUTO-RETRANSFER: {state.dsts.autoRetransfer ? 'ENABLED' : 'MANUAL'}
                         </button>
+                        <button
+                            onClick={() => onAction('dsts', 'TOGGLE_LOCAL_MODE')}
+                            className={`w-full py-1.5 rounded font-bold border text-[11px] ${state.dsts.localMode ? 'bg-amber-800/80 border-amber-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-300'}`}
+                        >
+                            CONTROL SELECTOR: {state.dsts.localMode ? 'LOCAL (SCADA LOCKED)' : 'REMOTE (SCADA)'}
+                        </button>
                     </div>
                 )}
 
@@ -145,6 +152,8 @@ export const DualFaceplate: React.FC<DualFaceplateProps> = ({ componentId, state
                         <div className="flex justify-between"><span>Terminal V:</span><span className="text-cyan-300">{train.battery.voltage.toFixed(1)} V</span></div>
                         <div className="flex justify-between"><span>Current:</span><span className="text-white">{train.battery.current.toFixed(1)} A</span></div>
                         <div className="flex justify-between"><span>Temp:</span><span className="text-amber-300">{train.battery.temp.toFixed(1)} °C</span></div>
+                        <div className="flex justify-between"><span>Mid-Point V:</span><span className={state.faults.groundFault ? 'text-red-400 font-bold' : 'text-emerald-300'}>{state.faults.groundFault ? '+126V / -99V (SKEW)' : '+112.5V / -112.5V'}</span></div>
+                        <BatteryDischargeCurve chargeLevel={train.battery.chargeLevel} currentAmps={train.battery.current} tempC={train.battery.temp} soh={train.battery.soh} />
                     </div>
                 )}
             </div>

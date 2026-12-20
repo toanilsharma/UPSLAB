@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { SimulationState, ComponentStatus } from '../types';
+import { HarmonicFFTView } from './HarmonicFFTView';
 
 interface WaveformsProps {
     state: SimulationState;
@@ -14,6 +15,7 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
     const stateRef = useRef(state);
     stateRef.current = state;
     const [showDcBus, setShowDcBus] = useState(false);
+    const [showFFT, setShowFFT] = useState(false);
     const showDcBusRef = useRef(showDcBus);
     showDcBusRef.current = showDcBus;
 
@@ -257,6 +259,13 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
                     </div>
                     <div className="flex items-center gap-2">
                         <button
+                            onClick={() => setShowFFT(f => !f)}
+                            className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${showFFT ? 'bg-cyan-800/80 border-cyan-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'}`}
+                            title="Toggle Time-Domain Waveform vs Harmonic FFT Spectrum"
+                        >
+                            {showFFT ? 'FFT VIEW' : 'TIME VIEW'}
+                        </button>
+                        <button
                             onClick={() => setShowDcBus(d => !d)}
                             className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${showDcBus ? 'bg-yellow-900/60 border-yellow-500 text-yellow-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'}`}
                             title="Toggle Channel B between AC Output and DC Link Bus Ripple"
@@ -271,6 +280,9 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
                 </div>
             </div>
 
+            {showFFT ? (
+                <HarmonicFFTView inputTHD={state.components.rectifier.thd || 5.2} outputTHD={state.components.inverter.thd || 1.5} nonLinear={Boolean(state.controls?.nonLinearLoad)} />
+            ) : (
             <div className="flex-1 grid grid-cols-2 gap-2 h-full min-h-0">
                 {/* Channel 1: Input */}
                 <div className="relative rounded overflow-hidden border border-slate-700/50 bg-black shadow-inner group">
@@ -288,6 +300,7 @@ export const Waveforms: React.FC<WaveformsProps> = ({ state }) => {
                      <div className="absolute bottom-0 right-0 w-2 h-2 border-b border-r border-green-500/30"></div>
                 </div>
             </div>
+            )}
         </div>
     );
 };

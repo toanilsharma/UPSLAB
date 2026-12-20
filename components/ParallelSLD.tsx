@@ -62,6 +62,18 @@ const ThreePhaseTick = ({ x, y, color = '#94a3b8' }: { x: number; y: number; col
 );
 
 // Power Line with Voltage-Level Color, Flow-vs-No-Flow Differentiation, and Harmonic Noise
+const LCFilter = ({ x, y, color, spec, label, fault = false }: { x: number; y: number; color: string; spec: string; label: string; fault?: boolean }) => (
+    <g transform={`translate(${x}, ${y})`}>
+        <rect x="-14" y="-8" width="28" height="16" rx="2.5" fill="#0f172a" stroke={fault ? '#ef4444' : color} strokeWidth="1.2" />
+        <path d="M-10,0 Q-6,-5 -2,0 Q2,-5 6,0 Q9,-5 10,0" fill="none" stroke={fault ? '#ef4444' : color} strokeWidth="1.3" />
+        <line x1="0" y1="2" x2="0" y2="8" stroke={fault ? '#ef4444' : color} strokeWidth="1" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke={fault ? '#ef4444' : color} strokeWidth="1.3" />
+        <line x1="-4" y1="11" x2="4" y2="11" stroke={fault ? '#ef4444' : color} strokeWidth="1.3" />
+        <text x="0" y="-11" textAnchor="middle" className="fill-slate-300 text-[6px] font-mono font-bold">{label}</text>
+        <text x="0" y="18" textAnchor="middle" className="fill-cyan-300/80 text-[5.5px] font-mono">{spec}</text>
+    </g>
+);
+
 const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick = false, currentFlow = 0, reverse = false, thd = 0 }: any) => {
     const isFlowing = energized && currentFlow > 0;
     const levelColorMap: Record<string, string> = {
@@ -477,6 +489,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
     const [zoom, setZoom] = useState(1);
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+    const [hoverPill, setHoverPill] = useState<{ name: string; metrics?: string; interlock?: string; trace?: string } | null>(null);
 
     const mapTooltipKey = (id: string) => {
         if (id.startsWith('Q1')) return 'Q1';
@@ -492,11 +505,25 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
     };
 
     const handleHover = (id: string, e: React.MouseEvent) => {
-        if (!showHints) return;
-        setHoveredKey(mapTooltipKey(id));
-        setTooltipPos({ x: e.clientX, y: e.clientY });
+        const key = mapTooltipKey(id);
+        if (showHints) {
+            setHoveredKey(key);
+            setTooltipPos({ x: e.clientX, y: e.clientY });
+        }
+        const meta: Record<string, { name: string; metrics?: string; interlock?: string }> = {
+            Q1: { name: `${id.replace('_', '-')} — Rectifier Input Breaker (250A)`, metrics: `${voltages.utilityInput.toFixed(0)}V AC` },
+            Q2: { name: `${id.replace('_', '-')} — Static Bypass Input Breaker (400A)`, metrics: voltages.bypassInput > 50 ? '110V AC Bypass Ready' : '0V' },
+            Q3: { name: `${id.replace('_', '-')} — Maintenance Bypass Breaker (400A)` },
+            Q4: { name: `${id.replace('_', '-')} — Module Output Breaker (400A)`, metrics: `${voltages.loadBus.toFixed(0)}V AC` },
+            QF1: { name: `${id.replace('_', '-')} — Battery Disconnect Breaker (400A)` },
+            rectifier: { name: `${id.includes('module1') ? 'M1' : 'M2'} Controlled Rectifier`, metrics: `${(id.includes('module1') ? modules.module1 : modules.module2).rectifier.voltageOut.toFixed(0)}V DC` },
+            inverter: { name: `${id.includes('module1') ? 'M1' : 'M2'} IGBT Inverter`, metrics: `${(id.includes('module1') ? modules.module1 : modules.module2).inverter.loadPct.toFixed(0)}% Load` },
+            staticSwitch: { name: `${id.includes('module1') ? 'M1' : 'M2'} Static Transfer Switch`, metrics: `Mode: ${(id.includes('module1') ? modules.module1 : modules.module2).staticSwitch.mode}` },
+            battery: { name: `${id.includes('module1') ? 'M1' : 'M2'} VRLA Battery Bank`, metrics: `${(id.includes('module1') ? modules.module1 : modules.module2).battery.chargeLevel.toFixed(0)}% SoC` },
+        };
+        if (meta[key]) setHoverPill(meta[key]);
     };
-    const handleLeave = () => setHoveredKey(null);
+    const handleLeave = () => { setHoveredKey(null); setHoverPill(null); };
     const getThermalColor = (temp: number) => temp >= 75 ? '#ef4444' : temp >= 50 ? '#f59e0b' : '#22d3ee';
 
     const loadScale = (state.controls?.loadScalePct ?? 100) / 100;
@@ -505,8 +532,14 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
     return (
         <div className="w-full h-full bg-slate-950 rounded-lg overflow-hidden relative select-none">
-            {showHints && hoveredKey && TOOLTIP_CONTENT[hoveredKey] && (
-                <ComponentTooltip content={TOOLTIP_CONTENT[hoveredKey]} position={tooltipPos} visible={true} />
+            {/* Non-overlapping bottom-center inspector pill */}
+            {hoverPill && (
+                <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-30 bg-amber-50/95 text-slate-950 border-2 border-amber-400 rounded-full px-4 py-1 shadow-[0_6px_24px_rgba(251,191,36,0.35)] font-mono flex items-center gap-3 whitespace-nowrap max-w-[92%] overflow-hidden">
+                    <span className="text-[11px] font-black text-slate-950">{hoverPill.name}</span>
+                    {hoverPill.metrics && <span className="text-[10.5px] font-bold text-blue-800 border-l border-amber-300 pl-2.5">{hoverPill.metrics}</span>}
+                    {hoverPill.trace && <span className="text-[10px] font-bold text-emerald-800 border-l border-amber-300 pl-2.5">{hoverPill.trace}</span>}
+                    {hoverPill.interlock && <span className="text-[10px] font-black text-red-700 border-l border-amber-300 pl-2.5">🔒 {hoverPill.interlock}</span>}
+                </div>
             )}
             <div className="absolute top-2.5 right-3 z-20 flex items-center gap-1.5">
                 <button
@@ -583,7 +616,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <PowerLine d="M80,52 L96,52" energized={voltages.bypassInput > 50} voltageLevel="415V" thick />
                     <PowerLine d="M114,52 L196,52" energized={voltages.bypassInput > 50} voltageLevel="BYP" warning thick />
                     <PowerLine d="M244,52 L500,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1]} voltageLevel="BYP" warning thick />
-                    <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
+                    <g onMouseEnter={() => setHoverPill({ name: 'Bypass Isolation Transformer (415V/110V)', metrics: voltages.bypassInput > 50 ? '415V → 110V AC (CHARGED)' : '0V' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
+                    </g>
                     <text x="160" y="68" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
                     <ThreePhaseTick x={86} y={52} color="#38bdf8" />
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_1] && modules.module1.staticSwitch.mode === 'BYPASS' && !modules.module1.staticSwitch.isIsolated} />
@@ -597,6 +632,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     {/* MAIN PATH (y=112) */}
                     <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} voltageLevel="415V" thick />
                     <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} voltageLevel="415V" thick />
+                    <g onMouseEnter={() => setHoverPill({ name: 'M1 AC Input Harmonic Filter', metrics: '0.45mH / 60µF · IEEE 519 <5% THDi' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={197} y={112} color={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1] ? '#38bdf8' : '#64748b'} label="AC FLT" spec="0.45mH/60µF" />
+                    </g>
                     <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1]} />
 
@@ -612,6 +650,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* DC Bus */}
                     <PowerLine d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" thick />
+                    <g onMouseEnter={() => setHoverPill({ name: 'DC Link L-C Filter (100 kVA)', metrics: '0.6mH / 22mF · 225V DC Bus' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={320} y={112} color={modules.module1.dcBusVoltage > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="0.6mH/22mF" fault={state.faults.dcLinkCapacitorFailure} />
+                    </g>
                     <FlowIndicator d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} />
                     <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">+ 225VDC</text>
                     <ThreePhaseTick x={95} y={112} color="#38bdf8" />
@@ -668,6 +709,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* INV output to STS */}
                     <PowerLine d="M470,112 L500,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
+                    <g onMouseEnter={() => setHoverPill({ name: 'Sine-Wave Output LC Filter (100 kVA)', metrics: '60µH / 750µF · THD <2%' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={485} y={112} color={modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} label="LC FLT" spec="60µH/750µF" />
+                    </g>
                     <FlowIndicator d="M470,112 L500,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
                     <Node x={500} y={52} />
                     <Node x={500} y={112} />
@@ -735,7 +779,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <PowerLine d="M80,52 L96,52" energized={voltages.bypassInput > 50} voltageLevel="415V" thick />
                     <PowerLine d="M114,52 L196,52" energized={voltages.bypassInput > 50} voltageLevel="BYP" warning thick />
                     <PowerLine d="M244,52 L500,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2]} voltageLevel="BYP" warning thick />
-                    <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
+                    <g onMouseEnter={() => setHoverPill({ name: 'Bypass Isolation Transformer (415V/110V)', metrics: voltages.bypassInput > 50 ? '415V → 110V AC (CHARGED)' : '0V' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <Transformer x={105} y={52} energized={voltages.bypassInput > 50} />
+                    </g>
                     <text x="160" y="68" textAnchor="middle" className="fill-amber-400/90 text-[8px] font-mono font-bold">110V BYP</text>
                     <ThreePhaseTick x={86} y={52} color="#38bdf8" />
                     <FlowIndicator d="M80,52 L196,52" energized={voltages.bypassInput > 50 && breakers[ParallelBreakerId.Q2_2] && modules.module2.staticSwitch.mode === 'BYPASS' && !modules.module2.staticSwitch.isIsolated} />
@@ -749,6 +795,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     {/* MAIN PATH */}
                     <PowerLine d="M80,112 L116,112" energized={voltages.utilityInput > 50} voltageLevel="415V" thick />
                     <PowerLine d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} voltageLevel="415V" thick />
+                    <g onMouseEnter={() => setHoverPill({ name: 'M2 AC Input Harmonic Filter', metrics: '0.45mH / 60µF · IEEE 519 <5% THDi' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={197} y={112} color={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2] ? '#38bdf8' : '#64748b'} label="AC FLT" spec="0.45mH/60µF" />
+                    </g>
                     <FlowIndicator d="M80,112 L116,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
                     <FlowIndicator d="M164,112 L230,112" energized={voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2]} />
 
@@ -764,6 +813,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* DC Bus */}
                     <PowerLine d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" thick />
+                    <g onMouseEnter={() => setHoverPill({ name: 'M2 DC Link L-C Filter (100 kVA)', metrics: `0.6mH / 22mF · ${modules.module2.dcBusVoltage.toFixed(0)}V DC` })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={320} y={112} color={modules.module2.dcBusVoltage > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="0.6mH/22mF" fault={state.faults.dcLinkCapacitorFailure} />
+                    </g>
                     <FlowIndicator d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} />
                     <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">+ 225VDC</text>
                     <ThreePhaseTick x={95} y={112} color="#38bdf8" />
@@ -820,6 +872,9 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* INV output to STS */}
                     <PowerLine d="M470,112 L500,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
+                    <g onMouseEnter={() => setHoverPill({ name: 'M2 Sine-Wave Output LC Filter (100 kVA)', metrics: '60µH / 750µF · THD <2%' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                        <LCFilter x={485} y={112} color={modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} label="LC FLT" spec="60µH/750µF" />
+                    </g>
                     <FlowIndicator d="M470,112 L500,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
                     <Node x={500} y={52} />
                     <Node x={500} y={112} />
@@ -920,8 +975,12 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                 </g>
 
                 {/* Load equipment */}
-                <LoadSymbol x={840} y={195} label="CRITICAL-A" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} loadKW={load1kW} onClick={() => onComponentClick('load1')} />
-                <LoadSymbol x={840} y={275} label="CRITICAL-B" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} loadKW={load2kW} onClick={() => onComponentClick('load2')} />
+                <g onMouseEnter={() => setHoverPill({ name: 'Critical Load A (60 kW Rated)', metrics: `${voltages.loadBus.toFixed(0)}V AC · ${load1kW.toFixed(1)} kW`, trace: voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1] ? `TRACE: ${modules.module1.inverter.status === ComponentStatus.NORMAL ? 'M1' : ''}${modules.module1.inverter.status === ComponentStatus.NORMAL && modules.module2.inverter.status === ComponentStatus.NORMAL ? ' + ' : ''}${modules.module2.inverter.status === ComponentStatus.NORMAL ? 'M2' : ''} → 800A Bus → CB-L1` : 'OFFLINE' })} onMouseLeave={() => setHoverPill(null)}>
+                    <LoadSymbol x={840} y={195} label="CRITICAL-A" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load1]} loadKW={load1kW} onClick={() => onComponentClick('load1')} />
+                </g>
+                <g onMouseEnter={() => setHoverPill({ name: 'Critical Load B (40 kW Rated)', metrics: `${voltages.loadBus.toFixed(0)}V AC · ${load2kW.toFixed(1)} kW`, trace: voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2] ? `TRACE: ${modules.module1.inverter.status === ComponentStatus.NORMAL ? 'M1' : ''}${modules.module1.inverter.status === ComponentStatus.NORMAL && modules.module2.inverter.status === ComponentStatus.NORMAL ? ' + ' : ''}${modules.module2.inverter.status === ComponentStatus.NORMAL ? 'M2' : ''} → 800A Bus → CB-L2` : 'OFFLINE' })} onMouseLeave={() => setHoverPill(null)}>
+                    <LoadSymbol x={840} y={275} label="CRITICAL-B" isEnergized={voltages.loadBus > 50 && breakers[ParallelBreakerId.Load2]} loadKW={load2kW} onClick={() => onComponentClick('load2')} />
+                </g>
 
                 {/* Legend (shifted right of BATT 2 & hint banner) */}
                 <g transform="translate(415, 514)">

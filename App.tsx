@@ -12,6 +12,7 @@ import { MobileHUD } from './components/MobileHUD';
 import { TutorialOverlay, useTutorial } from './components/TutorialOverlay';
 import { AchievementPanel, AchievementToast } from './components/AchievementPanel';
 import { QuickReferenceCard } from './components/QuickReferenceCard';
+import { AlarmCoachModal } from './components/AlarmCoachModal';
 import { INITIAL_STATE, PROC_MAINT_BYPASS, PROC_RETURN_FROM_BYPASS, PROC_BLACK_START, PROC_COLD_START, PROC_EMERGENCY, PROC_FAILURE_RECOVERY } from './constants';
 import { calculatePowerFlow } from './services/engine';
 import { UPSController } from './services/UPSController';
@@ -42,6 +43,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const [showAchievements, setShowAchievements] = useState(false);
     const [newAchievement, setNewAchievement] = useState<Achievement | null>(null);
     const [showQuickRef, setShowQuickRef] = useState(false);
+    const [coachAlarm, setCoachAlarm] = useState<string | null>(null);
     const [autoMode, setAutoMode] = useState(true); // UPS Auto Mode - auto-recovery
 
     // MOBILE STATE
@@ -458,7 +460,9 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                 {state.alarms.length > 0 ? (
                                     <div className={`flex items-center gap-2 px-2.5 py-0.5 rounded border text-[10px] font-mono max-w-full ${alarmsAcked ? 'bg-amber-950/70 border-amber-500/60 text-amber-100' : 'bg-red-950/90 border-red-400 text-red-100 animate-pulse'}`}>
                                         <span className="font-black shrink-0">{alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}</span>
-                                        <span className="truncate font-bold">{state.alarms[0]}</span>
+                                        <button onClick={() => setCoachAlarm(state.alarms[0])} className="truncate font-bold underline decoration-dotted hover:text-white text-left" title="Click for Why Did This Trigger?">
+                                            {state.alarms[0]}
+                                        </button>
                                         {!alarmsAcked && (
                                             <button
                                                 onClick={() => { audioService.play('button_click'); setAlarmsAcked(true); addLog('Operator Acknowledged Active Alarms', 'ACTION'); }}
@@ -1031,6 +1035,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
             <div className="fixed bottom-2 right-2 z-50 text-[10px] text-slate-500 font-bold bg-slate-950/80 backdrop-blur-sm px-2 py-1 rounded border border-white/5 pointer-events-none select-none">
                 Engineered by <span className="text-cyan-400 font-extrabold tracking-wider">Anil Sharma</span>
             </div>
+            <AlarmCoachModal alarm={coachAlarm} allAlarms={state.alarms} onSelectAlarm={setCoachAlarm} onClose={() => setCoachAlarm(null)} />
         </div>
     );
 };

@@ -64,6 +64,7 @@ export const INITIAL_DUAL_STATE: DualSimulationState = {
         syncStatus: 'SYNCED',
         transferCount: 0,
         lastTransferMs: 3.2,
+        retransferHoldTimer: 0,
         outputVolts: 110,
         outputAmps: 185,
         faulted: false,

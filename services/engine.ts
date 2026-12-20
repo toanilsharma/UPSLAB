@@ -122,6 +122,12 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     // --- 1. INPUT STAGE ---
     const utilityLive = s.voltages.utilityInput > 400; // 400V system
 
+    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188)
+    if (s.components.rectifier.status === ComponentStatus.NORMAL) {
+        if (s.battery.chargeLevel < 80) s.components.rectifier.boostCharge = true;
+        else if (s.battery.chargeLevel >= 98) s.components.rectifier.boostCharge = false;
+    }
+
     // Rectifier Physics: "Walk-in" (Soft Start) Logic
     // First check for terminal states (FAULT or OFF)
     if (s.components.rectifier.status === ComponentStatus.FAULT) {
@@ -349,6 +355,13 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         }
     }
 
+    // Inverter >105°C Overtemp Shutdown Trip
+    if (s.components.inverter.temperature > 105 && s.components.inverter.status === ComponentStatus.NORMAL) {
+        s.components.inverter.status = ComponentStatus.FAULT;
+        s.components.inverter.voltageOut = 0;
+        s.alarms.push('CRITICAL: INVERTER OVERTEMP TRIP (>105°C)');
+    }
+
     // --- 4. STATIC SWITCH (STS) ---
     // --- 4. STATIC SWITCH (STS) & PLL SYNC ---
     const bypassAvailable = s.voltages.bypassInput > 400; // 400V system
@@ -394,12 +407,16 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // AUTO-TRANSFER LOGIC (including ECO Mode)
     const ecoActive = Boolean(s.controls?.ecoMode);
+    const bypassFreqInWindow = s.frequencies.utility >= 49.5 && s.frequencies.utility <= 50.5;
+    if (!bypassFreqInWindow && utilityLive) {
+        s.alarms.push('BYPASS FREQ OUT OF WINDOW (49.5-50.5Hz)');
+    }
     if (s.components.staticSwitch.mode === 'INVERTER') {
         // Failover Conditions
         if (!inverterReady && bypassAvailable) {
             s.components.staticSwitch.mode = 'BYPASS';
             s.alarms.push(syncError > 10 ? 'ASYNC BREAK-BEFORE-MAKE TRANSFER (>10°)' : 'AUTO-TRANSFER: INV FAIL');
-        } else if (ecoActive && bypassAvailable && q2Closed && syncError < 5 && !s.faults.syncDrift) {
+        } else if (ecoActive && bypassAvailable && q2Closed && syncError < 5 && !s.faults.syncDrift && bypassFreqInWindow) {
             // ECO Mode: run on high-efficiency bypass while inverter stays hot-standby
             s.components.staticSwitch.mode = 'BYPASS';
         }
@@ -414,8 +431,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         }
     }
 
-    // Calculate STS Output (with 415V -> 110V Bypass Isolation Transformer ratio)
+    // Calculate STS Output (with 415V -> 110V Bypass Isolation Transformer ratio & ~1.8% impedance drop under load)
     const BYPASS_XFMR_RATIO = 110 / 415;
+    const bypLoadDrop = 1 - 0.018 * Math.min(1.3, (s.controls?.loadScalePct ?? 100) / 100);
     let outputV = 0;
     let sourceUsed = 'NONE';
 
@@ -423,7 +441,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         outputV = s.components.inverter.voltageOut;
         sourceUsed = 'INVERTER';
     } else {
-        outputV = (bypassAvailable && q2Closed) ? s.voltages.bypassInput * BYPASS_XFMR_RATIO : 0;
+        outputV = (bypassAvailable && q2Closed) ? s.voltages.bypassInput * BYPASS_XFMR_RATIO * bypLoadDrop : 0;
         sourceUsed = 'BYPASS';
     }
 
@@ -433,7 +451,7 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // Maintenance Bypass Override (fed through Q3 isolation transformer 415V -> 110V)
     if (q3Closed && s.voltages.utilityInput > 0) {
-        outputV = Math.max(outputV, s.voltages.utilityInput * BYPASS_XFMR_RATIO);
+        outputV = Math.max(outputV, s.voltages.utilityInput * BYPASS_XFMR_RATIO * bypLoadDrop);
     }
 
     // Load Bus Logic
@@ -539,9 +557,17 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     s.components.inverter.loadPct = (invLoad / 120) * 100;
     s.components.rectifier.loadPct = (rectLoad / 300) * 100; // 300A rating for 220V DC system
-    s.currents.input = (rectifierOperating && s.voltages.utilityInput > 400)
-        ? (rectLoad * s.voltages.dcBus) / (1.732 * s.voltages.utilityInput * (s.components.rectifier.pf || 0.95))
-        : 0;
+    // Include pre-charge resistor current during STARTING and update battery terminal voltage with I*Ri sag
+    if (s.components.rectifier.status === ComponentStatus.STARTING && b[BreakerId.Q1] && utilityLive) {
+        s.currents.input = 8.5;
+    } else {
+        s.currents.input = (rectifierOperating && s.voltages.utilityInput > 400)
+            ? (rectLoad * s.voltages.dcBus) / (1.732 * s.voltages.utilityInput * (s.components.rectifier.pf || 0.95))
+            : 0;
+    }
+    if (batteryConnected) {
+        s.battery.voltage = Math.max(0, s.battery.voltage + (s.currents.battery * s.battery.ri));
+    }
 
     // Thermal Models (22C normal server room, 42C on HVAC Failure)
     const roomAmbient = s.controls?.hvacFailure ? 42 : AMBIENT_TEMP;

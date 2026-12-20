@@ -342,6 +342,20 @@ const LoadBox = ({ x, y, label, isSwitchedOn, isPowered }: any) => {
     );
 }
 
+const LCFilter = ({ x, y, color, spec, label, fault = false }: { x: number; y: number; color: string; spec: string; label: string; fault?: boolean }) => (
+    <g transform={`translate(${x}, ${y})`}>
+        <rect x="-15" y="-9" width="30" height="18" rx="3" fill="#0f172a" stroke={fault ? '#ef4444' : color} strokeWidth="1.2" />
+        {/* 3-arc series choke */}
+        <path d="M-11,0 Q-7,-6 -3,0 Q1,-6 5,0 Q9,-6 11,0" fill="none" stroke={fault ? '#ef4444' : color} strokeWidth="1.4" />
+        {/* Shunt capacitor stub */}
+        <line x1="0" y1="2" x2="0" y2="9" stroke={fault ? '#ef4444' : color} strokeWidth="1.1" />
+        <line x1="-5" y1="9" x2="5" y2="9" stroke={fault ? '#ef4444' : color} strokeWidth="1.4" />
+        <line x1="-5" y1="12" x2="5" y2="12" stroke={fault ? '#ef4444' : color} strokeWidth="1.4" />
+        <text x="0" y="-12" textAnchor="middle" className="fill-slate-300 text-[6.5px] font-mono font-bold">{label}</text>
+        <text x="0" y="20" textAnchor="middle" className="fill-cyan-300/80 text-[6px] font-mono">{spec}</text>
+    </g>
+);
+
 const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick = false, currentFlow, reverse = false }: { d: string, energized: boolean, voltageLevel?: '415V' | '225DC' | '110V' | 'BYP', warning?: boolean, thick?: boolean, currentFlow?: number, reverse?: boolean }) => {
     const isFlowing = energized && currentFlow !== undefined && Math.abs(currentFlow) > 0;
     const strokeWidth = isFlowing ? (thick ? 5.5 : 3.5) : (energized ? (thick ? 3.5 : 3) : 2.5);
@@ -487,6 +501,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
     const [zoom, setZoom] = useState(1);
     const [hoveredId, setHoveredId] = useState<string | null>(null);
     const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+    const [hoverPill, setHoverPill] = useState<{ name: string; metrics?: string; interlock?: string; trace?: string } | null>(null);
 
     const getThermalColor = (temp: number) => {
         if (temp >= 75) return '#ef4444';
@@ -495,11 +510,26 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
     };
 
     const handleHover = (id: string, e: React.MouseEvent) => {
-        if (!showHints) return;
-        setHoveredId(id);
-        setTooltipPos({ x: e.clientX, y: e.clientY });
+        if (showHints) {
+            setHoveredId(id);
+            setTooltipPos({ x: e.clientX, y: e.clientY });
+        }
+        const meta: Record<string, { name: string; metrics?: string; interlock?: string }> = {
+            Q1: { name: 'Q1 — Rectifier Input Breaker (125A)', metrics: `${voltages.utilityInput.toFixed(0)}V AC · ${inputAmps.toFixed(0)}A`, interlock: faults.dcBusShortCircuit ? 'ANSI 76 LOCKOUT: DC Short Active' : undefined },
+            Q2: { name: 'Q2 — Static Bypass Input Breaker (400A)', metrics: bypassLive ? '110V AC Bypass Ready' : '0V Bypass' },
+            Q3: { name: 'Q3 — Maintenance Bypass Breaker (400A)', interlock: components.staticSwitch.mode !== 'BYPASS' ? 'INTERLOCK: STS must be in BYPASS before closing Q3' : undefined },
+            Q4: { name: 'Q4 — UPS Output Isolating Breaker (400A)', metrics: `${voltages.loadBus.toFixed(0)}V AC · ${outputAmps.toFixed(0)}A`, interlock: faults.outputShortCircuit ? 'ANSI 50 LOCKOUT: Output Short Active' : undefined },
+            QF1: { name: 'QF1 — Battery Disconnect Breaker (400A)', metrics: `${battery.voltage.toFixed(1)}V DC · ${currents.battery.toFixed(1)}A`, interlock: components.rectifier.status !== ComponentStatus.NORMAL && !breakers[BreakerId.QF1] ? 'INTERLOCK: Build >=200V DC before closing QF1' : undefined },
+            Load1: { name: 'CB-L1 — Critical Rack A Feeder Breaker (400A)', metrics: `${voltages.loadBus.toFixed(0)}V AC` },
+            Load2: { name: 'CB-L2 — Critical Rack B Feeder Breaker (300A)', metrics: `${voltages.loadBus.toFixed(0)}V AC` },
+            rectifier: { name: 'RECT — Controlled 6-Pulse Rectifier', metrics: `${components.rectifier.voltageOut.toFixed(0)}V DC · ${components.rectifier.temperature.toFixed(1)}°C` },
+            inverter: { name: 'INV — IGBT PWM Inverter', metrics: `${components.inverter.voltageOut.toFixed(0)}V AC · ${components.inverter.loadPct.toFixed(0)}% · ${components.inverter.temperature.toFixed(1)}°C` },
+            staticSwitch: { name: 'STS — Static Transfer Switch (Dual SCR)', metrics: `Mode: ${components.staticSwitch.mode} · ΔΦ ${components.staticSwitch.syncError.toFixed(1)}°` },
+            battery: { name: 'VRLA Battery Bank (100-Cell String)', metrics: `${battery.chargeLevel.toFixed(0)}% SoC · ${battery.voltage.toFixed(1)}V · ${battery.temp.toFixed(1)}°C` },
+        };
+        if (meta[id]) setHoverPill(meta[id]);
     };
-    const handleLeave = () => setHoveredId(null);
+    const handleLeave = () => { setHoveredId(null); setHoverPill(null); };
 
     // Estimated Battery Runtime (minutes)
     const dischargeAmps = currents.battery < -0.5 ? Math.abs(currents.battery) : 0;
@@ -533,13 +563,15 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
     return (
         <div className="w-full h-full bg-slate-950 border border-slate-700 rounded-lg shadow-xl overflow-hidden relative select-none sld-container">
 
-            {/* Hover Educational Tooltip */}
-            {showHints && hoveredId && TOOLTIP_CONTENT[hoveredId] && (
-                <ComponentTooltip
-                    content={TOOLTIP_CONTENT[hoveredId]}
-                    position={tooltipPos}
-                    visible={true}
-                />
+            {/* Non-overlapping bottom-center inspector pill */}
+
+            {hoverPill && (
+                <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-30 bg-amber-50/95 text-slate-950 border-2 border-amber-400 rounded-full px-4 py-1 shadow-[0_6px_24px_rgba(251,191,36,0.35)] font-mono flex items-center gap-3 whitespace-nowrap max-w-[92%] overflow-hidden">
+                    <span className="text-[11px] font-black text-slate-950">{hoverPill.name}</span>
+                    {hoverPill.metrics && <span className="text-[10.5px] font-bold text-blue-800 border-l border-amber-300 pl-2.5">{hoverPill.metrics}</span>}
+                    {hoverPill.trace && <span className="text-[10px] font-bold text-emerald-800 border-l border-amber-300 pl-2.5">{hoverPill.trace}</span>}
+                    {hoverPill.interlock && <span className="text-[10px] font-black text-red-700 border-l border-amber-300 pl-2.5">🔒 {hoverPill.interlock}</span>}
+                </div>
             )}
 
             {/* Top-Right SLD Overlay Toggles */}
@@ -633,12 +665,20 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
 
                 {/* Rectifier Section */}
                 <PowerLine d="M160,140 L220,140" energized={inputToRect} voltageLevel="415V" currentFlow={inputToRect && components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
+                <g onMouseEnter={() => setHoverPill({ name: 'AC Input Harmonic Filter', metrics: '1.8mH / 15µF · IEEE 519 <5% THDi' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <LCFilter x={190} y={140} color={inputToRect ? '#38bdf8' : '#64748b'} label="AC FLT" spec="1.8mH/15µF" />
+                </g>
                 <PowerLine d="M280,140 L350,140" energized={components.rectifier.voltageOut > 50} voltageLevel="225DC" thick currentFlow={components.rectifier.status === ComponentStatus.NORMAL ? inputAmps : 0} />
+                <g onMouseEnter={() => setHoverPill({ name: 'DC Link L-C Smoothing Filter', metrics: `2.0mH / 4.7mF · ${voltages.dcBus.toFixed(0)}V DC` })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <LCFilter x={315} y={140} color={components.rectifier.voltageOut > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="2mH/4.7mF" fault={faults.dcLinkCapacitorFailure} />
+                </g>
 
                 {/* DC Link */}
                 <Node x={350} y={140} />
                 <PowerLine d="M350,140 L350,260" energized={dcBusLive} voltageLevel="225DC" thick currentFlow={dcBusLive && (invActive || battAmps > 1) ? (invActive ? outputAmps : 0) + battAmps : 0} />
-                <Capacitor x={350} y={195} fault={faults.dcLinkCapacitorFailure} />
+                <g onMouseEnter={() => setHoverPill({ name: 'DC Link Filter Capacitor Bank', metrics: faults.dcLinkCapacitorFailure ? 'FAULT: High 100Hz ESR Ripple' : `${voltages.dcBus.toFixed(0)}V DC Nominal` })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <Capacitor x={350} y={195} fault={faults.dcLinkCapacitorFailure} />
+                </g>
                 <text x="366" y="185" className="fill-yellow-400 text-xs font-bold">+ DC LINK 225V</text>
                 {faults.dcBusShortCircuit && (
                     <g transform="translate(350, 162)">
@@ -653,7 +693,9 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                     </g>
                 )}
                 <text x="322" y="232" className="fill-slate-400 text-[10px] font-mono font-bold">−</text>
-                <GroundIndicator x={368} y={240} fault={faults.groundFault} />
+                <g onMouseEnter={() => setHoverPill({ name: 'IEEE 142 High-Resistance Grounding (HRG)', metrics: faults.groundFault ? 'ALARM: Ground Fault Detected (<10A)' : 'HRG OK · Normal Insulation' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <GroundIndicator x={368} y={240} fault={faults.groundFault} />
+                </g>
 
                 {/* Battery */}
                 <Node x={350} y={260} />
@@ -670,6 +712,9 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
 
                 {/* Inverter Output */}
                 <PowerLine d="M460,140 L520,140" energized={invActive} voltageLevel="110V" currentFlow={(stsInverter && invActive && !q3Live) ? outputAmps : 0} />
+                <g onMouseEnter={() => setHoverPill({ name: 'Inverter Sine-Wave Output LC Filter', metrics: '0.25mH / 180µF · THD <2%' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <LCFilter x={490} y={140} color={invActive ? '#22c55e' : '#64748b'} label="LC FLT" spec="0.25mH/180µF" />
+                </g>
 
                 {/* Bypass Path (110V secondary after common transformer - live & available up to STS BYP input) */}
                 <PowerLine d="M160,80 L520,80" energized={bypassPostQ2} voltageLevel="BYP" currentFlow={bypassPostQ2 && !stsInverter && !q3Live ? outputAmps : 0} />
@@ -776,7 +821,9 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 </g>
 
                 {/* Single Upstream Bypass Step-Down Transformer (415V -> 110V) */}
-                <Transformer x={92} y={80} energized={bypassLive} />
+                <g onMouseEnter={() => setHoverPill({ name: 'Bypass Isolation Step-Down Transformer', metrics: bypassLive ? '415V → 110V AC (CHARGED)' : '0V (DE-ENERGIZED)' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
+                    <Transformer x={92} y={80} energized={bypassLive} />
+                </g>
                 <text x={92} y={108} textAnchor="middle" className="fill-amber-400/90 text-[9px] font-mono font-bold">415/110V</text>
 
                 {/* --- BREAKERS --- */}
@@ -802,8 +849,12 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
                 <AmpRating x={728} y={204} rating="300A" />
 
                 {/* --- LOAD BOXES (End of Line) --- */}
-                <LoadBox x={670} y={260} label="SERVER RACK A" isSwitchedOn={breakers[BreakerId.Load1]} isPowered={loadLive && breakers[BreakerId.Load1]} />
-                <LoadBox x={770} y={260} label="SERVER RACK B" isSwitchedOn={breakers[BreakerId.Load2]} isPowered={loadLive && breakers[BreakerId.Load2]} />
+                <g onMouseEnter={() => setHoverPill({ name: 'Server Rack A (Critical Load 1)', metrics: `${voltages.loadBus.toFixed(0)}V AC`, trace: !loadLive || !breakers[BreakerId.Load1] ? 'OFFLINE' : q3Live ? 'TRACE: Bypass → Q3 → CB-L1' : stsInverter ? (isDischarging ? 'TRACE: Battery → QF1 → INV → STS → Q4 → CB-L1' : 'TRACE: Utility-A → Q1 → RECT → INV → STS → Q4 → CB-L1') : 'TRACE: Bypass → Q2 → STS → Q4 → CB-L1' })} onMouseLeave={() => setHoverPill(null)}>
+                    <LoadBox x={670} y={260} label="SERVER RACK A" isSwitchedOn={breakers[BreakerId.Load1]} isPowered={loadLive && breakers[BreakerId.Load1]} />
+                </g>
+                <g onMouseEnter={() => setHoverPill({ name: 'Server Rack B (Critical Load 2)', metrics: `${voltages.loadBus.toFixed(0)}V AC`, trace: !loadLive || !breakers[BreakerId.Load2] ? 'OFFLINE' : q3Live ? 'TRACE: Bypass → Q3 → CB-L2' : stsInverter ? (isDischarging ? 'TRACE: Battery → QF1 → INV → STS → Q4 → CB-L2' : 'TRACE: Utility-A → Q1 → RECT → INV → STS → Q4 → CB-L2') : 'TRACE: Bypass → Q2 → STS → Q4 → CB-L2' })} onMouseLeave={() => setHoverPill(null)}>
+                    <LoadBox x={770} y={260} label="SERVER RACK B" isSwitchedOn={breakers[BreakerId.Load2]} isPowered={loadLive && breakers[BreakerId.Load2]} />
+                </g>
 
                 {/* Live Wire Telemetry Badges (📊 VALUES) */}
                 {showValues && (

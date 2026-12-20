@@ -1,7 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { DualSimulationState } from '../dual_types';
+import { HarmonicFFTView } from './HarmonicFFTView';
 
 export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state }) => {
+    const [showFFT, setShowFFT] = useState(false);
     const nonLin = Boolean(state.controls?.nonLinearLoad);
     const { busAPath, busBPath, dstsPath } = useMemo(() => {
         const ptsA: string[] = [];
@@ -37,8 +39,19 @@ export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state 
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                     <span className="text-slate-100 font-black tracking-wider uppercase">SYSTEM POWER ANALYZER (2N)</span>
                 </div>
-                <span className="text-slate-300">500ms/div · THD {state.thd.toFixed(1)}% · ΔΦ {state.dsts.syncError.toFixed(1)}°</span>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={() => setShowFFT(f => !f)}
+                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border ${showFFT ? 'bg-cyan-800 border-cyan-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                    >
+                        {showFFT ? 'FFT' : 'TIME'}
+                    </button>
+                    <span className="text-slate-300">500ms/div · THD {state.thd.toFixed(1)}% · CF {nonLin ? '2.45' : '1.41'} · ΔΦ {state.dsts.syncError.toFixed(1)}°</span>
+                </div>
             </div>
+            {showFFT ? (
+                <HarmonicFFTView inputTHD={nonLin ? 5.6 : 2.1} outputTHD={state.thd || 1.5} nonLinear={nonLin} />
+            ) : (
             <div className="grid grid-cols-3 gap-2 flex-1 min-h-0">
                 {[
                     { title: 'ACDB-A', v: state.voltages.busA, f: state.frequencies.busA, thd: state.trains.trainA.inverter.thd || state.thd, path: busAPath, stroke: '#22d3ee', txt: 'text-cyan-300' },
@@ -59,6 +72,7 @@ export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state 
                     </div>
                 ))}
             </div>
+            )}
         </div>
     );
 };

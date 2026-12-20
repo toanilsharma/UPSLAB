@@ -39,6 +39,12 @@ function processModule(
 ): UPSModuleState {
     const module = JSON.parse(JSON.stringify(moduleState)) as UPSModuleState;
 
+    // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188)
+    if (module.rectifier.status === ComponentStatus.NORMAL) {
+        if (module.battery.chargeLevel < 80) module.rectifier.boostCharge = true;
+        else if (module.battery.chargeLevel >= 98) module.rectifier.boostCharge = false;
+    }
+
     // --- 1. RECTIFIER PHYSICS: "Walk-in" (Soft Start) Logic ---
     if (module.rectifier.status === ComponentStatus.FAULT) {
         module.rectifier.voltageOut = 0;
@@ -462,8 +468,9 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         s.modules.module1.inverter.loadPct = 0;
         s.modules.module2.inverter.loadPct = 0;
     } else if (m1Maintenance || m2Maintenance) {
-        // SYSTEM ON MAINTENANCE BYPASS (415V -> 110V bypass transformer)
-        s.voltages.loadBus = s.voltages.bypassInput * (110 / 415);
+        // SYSTEM ON MAINTENANCE BYPASS (415V -> 110V bypass transformer with ~1.8% impedance drop)
+        const bypLoadDrop = 1 - 0.018 * Math.min(1.3, loadScale);
+        s.voltages.loadBus = s.voltages.bypassInput * (110 / 415) * bypLoadDrop;
         s.modules.module1.inverter.loadPct = 0;
         s.modules.module2.inverter.loadPct = 0;
         s.modules.module1.rectifier.loadPct = 5;
@@ -549,8 +556,9 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
             const m2BypassActive = bypass2Available && s.modules.module2.staticSwitch.mode === 'BYPASS' && s.breakers[ParallelBreakerId.Q4_2];
 
             if (m1BypassActive || m2BypassActive) {
-                // On bypass mode (415V -> 110V bypass transformer)
-                s.voltages.loadBus = s.voltages.bypassInput * (110 / 415);
+                // On bypass mode (415V -> 110V bypass transformer with ~1.8% impedance drop)
+                const bypLoadDrop = 1 - 0.018 * Math.min(1.3, loadScale);
+                s.voltages.loadBus = s.voltages.bypassInput * (110 / 415) * bypLoadDrop;
                 s.modules.module1.inverter.loadPct = 0;
                 s.modules.module2.inverter.loadPct = 0;
             } else {
@@ -616,11 +624,29 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     if (s.modules.module1.battery.current < -10) s.alarms.push('M1 ON BATTERY');
     if (s.modules.module2.battery.current < -10) s.alarms.push('M2 ON BATTERY');
 
-    // Temperature alarms  
+    // Temperature alarms & >105°C Overtemp Trip
     if (s.modules.module1.rectifier.temperature > 85) s.alarms.push('M1 RECTIFIER OVERTEMP');
     if (s.modules.module2.rectifier.temperature > 85) s.alarms.push('M2 RECTIFIER OVERTEMP');
     if (s.modules.module1.inverter.temperature > 85) s.alarms.push('M1 INVERTER OVERTEMP');
     if (s.modules.module2.inverter.temperature > 85) s.alarms.push('M2 INVERTER OVERTEMP');
+    if (s.modules.module1.inverter.temperature > 105 && s.modules.module1.inverter.status === ComponentStatus.NORMAL) {
+        s.modules.module1.inverter.status = ComponentStatus.FAULT;
+        s.alarms.push('CRITICAL: M1 INVERTER OVERTEMP TRIP (>105°C)');
+    }
+    if (s.modules.module2.inverter.temperature > 105 && s.modules.module2.inverter.status === ComponentStatus.NORMAL) {
+        s.modules.module2.inverter.status = ComponentStatus.FAULT;
+        s.alarms.push('CRITICAL: M2 INVERTER OVERTEMP TRIP (>105°C)');
+    }
+
+    // Circulating Current & Frequency Window Checks
+    if (m1Active && m2Active) {
+        const dV = Math.abs(s.modules.module1.inverter.voltageOut - s.modules.module2.inverter.voltageOut);
+        const circAmps = dV * 18 + s.modules.module1.staticSwitch.syncError * 4;
+        if (circAmps > 58) s.alarms.push(`CIRCULATING CURRENT HIGH (${circAmps.toFixed(0)}A)`);
+    }
+    if (utilityLive && (s.frequencies.utility < 49.5 || s.frequencies.utility > 50.5)) {
+        s.alarms.push('BYPASS FREQ OUT OF WINDOW (49.5-50.5Hz)');
+    }
 
     // Component fault alarms
     if (s.modules.module1.rectifier.status === ComponentStatus.FAULT) s.alarms.push('M1 RECTIFIER FAULT');

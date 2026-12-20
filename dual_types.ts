@@ -46,6 +46,8 @@ export interface DownstreamSTSDetail {
     syncStatus: 'SYNCED' | 'DRIFTING' | 'OUT_OF_SYNC';
     transferCount: number;
     lastTransferMs: number;
+    retransferHoldTimer?: number;
+    localMode?: boolean;
     outputVolts: number;
     outputAmps: number;
     faulted: boolean;
@@ -116,6 +118,7 @@ export interface DualSimulationState {
         dcLinkCapacitorFailure: boolean;
         groundFault: boolean;
         syncDrift: boolean;
+        trainAFanFailure?: boolean;
     };
     controls: {
         loadScalePct: number;

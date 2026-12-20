@@ -1,6 +1,7 @@
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ParallelSimulationState, ComponentStatus } from '../parallel_types';
+import { HarmonicFFTView } from './HarmonicFFTView';
 
 interface WaveformsProps {
     state: ParallelSimulationState;
@@ -10,6 +11,7 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
     const inputCanvasRef = useRef<HTMLCanvasElement>(null);
     const outputCanvasRef = useRef<HTMLCanvasElement>(null);
     const timeRef = useRef(0);
+    const [showFFT, setShowFFT] = useState(false);
     const stateRef = useRef(state);
     stateRef.current = state;
 
@@ -166,13 +168,24 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
                          <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse shadow-[0_0_10px_lime]"></div>
                          <span className="text-[13px] text-slate-300 font-bold tracking-widest uppercase">System Power Analyzer</span>
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono">500ms/div</div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setShowFFT(f => !f)}
+                            className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${showFFT ? 'bg-cyan-800/80 border-cyan-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'}`}
+                        >
+                            {showFFT ? 'FFT VIEW' : 'TIME VIEW'}
+                        </button>
+                        <div className="text-[11px] text-slate-400 font-mono">500ms/div</div>
+                    </div>
                 </div>
                 <div className="text-[10px] text-slate-300 font-mono leading-tight uppercase hidden md:block">
                     * NOTE: Input grid supply may contain harmonics, ripples, and impurities &gt;5% THDi (Ref: IEEE 519 / IEC 61000-2-4). Topologically isolated to provide clean Class 1 VFI power to critical load.
                 </div>
             </div>
 
+            {showFFT ? (
+                <HarmonicFFTView inputTHD={5.6} outputTHD={state.thd || 1.5} nonLinear={Boolean(state.controls?.nonLinearLoad)} />
+            ) : (
             <div className="flex-1 grid grid-cols-2 gap-2 h-full min-h-0 px-1 pb-1">
                 {/* Channel 1: Input */}
                 <div className="relative rounded overflow-hidden border border-slate-700/50 bg-black shadow-inner group">
@@ -188,6 +201,7 @@ export const ParallelWaveforms: React.FC<WaveformsProps> = ({ state }) => {
                      <div className="absolute bottom-0 right-0 w-2 h-2 border-b border-r border-green-500/30"></div>
                 </div>
             </div>
+            )}
         </div>
     );
 };

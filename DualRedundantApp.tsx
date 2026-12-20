@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert, SlidersHorizontal } from 'lucide-react';
+import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert, SlidersHorizontal, Pause, Play, Undo2 } from 'lucide-react';
 import { DualSLD } from './components/DualSLD';
 import { DualDashboard } from './components/DualDashboard';
 import { DualFaceplate } from './components/DualFaceplate';
@@ -8,6 +8,7 @@ import { DualWaveforms } from './components/DualWaveforms';
 import { FaultDropdown, FaultOption } from './components/FaultDropdown';
 import { VectorDiagram } from './components/VectorDiagram';
 import { QuickReferenceCard } from './components/QuickReferenceCard';
+import { AlarmCoachModal } from './components/AlarmCoachModal';
 import { MobileNav, MobileTab } from './components/MobileNav';
 import {
     INITIAL_DUAL_STATE,
@@ -49,8 +50,12 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
     const [blockedBreakerId, setBlockedBreakerId] = useState<string | null>(null);
     const [logs, setLogs] = useState<DualLogEntry[]>([]);
     const [showQuickRef, setShowQuickRef] = useState(false);
+    const [coachAlarm, setCoachAlarm] = useState<string | null>(null);
     const [showLab, setShowLab] = useState(false);
     const [autoMode, setAutoMode] = useState(true);
+    const [simSpeed, setSimSpeed] = useState<0 | 1 | 5>(1);
+    const [prevBreakers, setPrevBreakers] = useState<Record<DualBreakerId, boolean> | null>(null);
+    const [showShortcuts, setShowShortcuts] = useState(false);
     const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
     const [mobileTab, setMobileTab] = useState<MobileTab>('SLD');
 
@@ -77,11 +82,26 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
     }, []);
 
     useEffect(() => {
+        if (simSpeed === 0) return;
+        const ms = simSpeed === 5 ? 40 : 200;
         const timer = setInterval(() => {
             setState(prev => calculateDualPowerFlow(prev));
-        }, 200);
+        }, ms);
         return () => clearInterval(timer);
-    }, []);
+    }, [simSpeed]);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLInputElement) return;
+            if (e.key === ' ') { e.preventDefault(); setSimSpeed(s => s === 0 ? 1 : 0); }
+            else if (e.key === '?') { setShowShortcuts(s => !s); }
+            else if (e.key === '1' && onSwitchMode) onSwitchMode('SINGLE');
+            else if (e.key === '2' && onSwitchMode) onSwitchMode('PARALLEL');
+            else if (e.key === 'r' || e.key === 'R') selectProcedure('');
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onSwitchMode]);
 
     const toggleBreaker = (id: DualBreakerId) => {
         const isClosing = !state.breakers[id];
@@ -94,6 +114,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
             return;
         }
         audioService.play('breaker_close');
+        setPrevBreakers(state.breakers);
         setState(prev => ({
             ...prev,
             breakers: { ...prev.breakers, [id]: isClosing },
@@ -104,6 +125,16 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
     const handleComponentAction = (target: string, action: string, value?: any) => {
         audioService.play('button_click');
         if (target === 'dsts') {
+            if (action === 'TOGGLE_LOCAL_MODE') {
+                setState(prev => ({ ...prev, dsts: { ...prev.dsts, localMode: !prev.dsts.localMode } }));
+                addLog(`DSTS-1 Control Selector -> ${!state.dsts.localMode ? 'LOCAL' : 'REMOTE'}`, 'ACTION');
+                return;
+            }
+            if (state.dsts.localMode) {
+                audioService.play('alarm_warning');
+                addLog('BLOCKED DSTS-1: Selector is in LOCAL mode (switch to REMOTE)', 'ERROR');
+                return;
+            }
             if (action === 'TRANSFER' && (value === 'A' || value === 'B')) {
                 const currentAlive = state.dsts.selectedSource === 'A'
                     ? (state.voltages.busA > 90 && state.breakers[DualBreakerId.CB_DSTS_A])
@@ -322,6 +353,14 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
             active: state.controls.hvacFailure,
             onToggle: () => setState(s => ({ ...s, controls: { ...s.controls, hvacFailure: !s.controls.hvacFailure } })),
         },
+        {
+            id: 'trainAFanFailure',
+            label: 'Train-A Cooling Fan Fail',
+            detail: '+30°C Train-A thermal rise',
+            category: 'STD',
+            active: Boolean(state.faults.trainAFanFailure),
+            onToggle: () => setState(s => ({ ...s, faults: { ...s.faults, trainAFanFailure: !s.faults.trainAFanFailure } })),
+        },
     ];
 
     return (
@@ -378,7 +417,9 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                             {state.alarms.length > 0 ? (
                                 <div className={`flex items-center gap-2 px-2.5 py-0.5 rounded border text-[10px] font-mono max-w-full ${alarmsAcked ? 'bg-amber-950/70 border-amber-500/60 text-amber-100' : 'bg-red-950/90 border-red-400 text-red-100 animate-pulse'}`}>
                                     <span className="font-black shrink-0">{alarmsAcked ? 'ACK' : `ALARM (${state.alarms.length})`}</span>
-                                    <span className="truncate font-bold">{state.alarms[0]}</span>
+                                    <button onClick={() => setCoachAlarm(state.alarms[0])} className="truncate font-bold underline decoration-dotted hover:text-white text-left" title="Click for Why Did This Trigger?">
+                                        {state.alarms[0]}
+                                    </button>
                                     {!alarmsAcked && (
                                         <button onClick={() => setAlarmsAcked(true)} className="px-1.5 bg-slate-900 border border-white/30 rounded text-[9px] font-bold text-white shrink-0">
                                             ACK
@@ -393,6 +434,23 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                                onClick={() => setSimSpeed(s => s === 1 ? 5 : s === 5 ? 0 : 1)}
+                                className={`flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-mono font-black ${simSpeed === 0 ? 'bg-amber-700 border-amber-400 text-white' : simSpeed === 5 ? 'bg-purple-700 border-purple-400 text-white' : 'bg-slate-800 border-slate-600 text-cyan-300'}`}
+                                title="Cycle Simulation Speed: 1x / 5x / PAUSE (Space)"
+                            >
+                                {simSpeed === 0 ? <Pause size={11} /> : <Play size={11} />}
+                                <span>{simSpeed === 0 ? 'PAUSE' : `${simSpeed}×`}</span>
+                            </button>
+                            {prevBreakers && (
+                                <button
+                                    onClick={() => { setState(s => ({ ...s, breakers: prevBreakers })); setPrevBreakers(null); addLog('UNDO: Reverted last breaker action', 'ACTION'); }}
+                                    className="flex items-center gap-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded text-[10px] font-bold text-amber-300"
+                                    title="Undo Last Breaker Switch"
+                                >
+                                    <Undo2 size={12} />
+                                </button>
+                            )}
                             <button onClick={onReturnToMenu} className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-cyan-400 rounded text-[11px] font-bold text-white">
                                 <Home size={13} /> <span className="hidden xl:inline">HOME</span>
                             </button>
@@ -671,11 +729,44 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                     >
                         Diesel Genset Supply: {state.controls.gensetMode ? 'ON' : 'OFF'}
                     </button>
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                        <div className="text-[9px] font-black uppercase tracking-wider text-emerald-300">1-Click Classroom Drills</div>
+                        <button
+                            onClick={() => { setState({ ...INITIAL_DUAL_STATE, faults: { ...INITIAL_DUAL_STATE.faults, mainsAFailure: true, mainsBFailure: true } }); setShowLab(false); addLog('DRILL: 2N Dual Mains Blackout', 'ALARM'); }}
+                            className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-amber-900/40 border border-slate-700 text-slate-200"
+                        >
+                            ⚡ 2N Mains Blackout (Battery Ride-Through)
+                        </button>
+                        <button
+                            onClick={() => { setState({ ...INITIAL_DUAL_STATE, faults: { ...INITIAL_DUAL_STATE.faults, busAShortCircuit: true } }); setShowLab(false); addLog('DRILL: ACDB-A Bus Short Failover', 'ALARM'); }}
+                            className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-red-900/40 border border-slate-700 text-slate-200"
+                        >
+                            🔥 ACDB-A Bus Short (DSTS → Bus B)
+                        </button>
+                        <button
+                            onClick={() => { setState({ ...INITIAL_DUAL_STATE, faults: { ...INITIAL_DUAL_STATE.faults, syncDrift: true }, controls: { ...INITIAL_DUAL_STATE.controls, loadScalePct: 125, gensetMode: true } }); setShowLab(false); addLog('DRILL: Out-of-Sync + 125% Overload', 'ALARM'); }}
+                            className="w-full text-left text-[11px] p-1.5 rounded bg-slate-800 hover:bg-purple-900/40 border border-slate-700 text-slate-200"
+                        >
+                            🏭 Out-of-Sync + 125% Overload
+                        </button>
+                    </div>
                 </div>
             )}
 
             <DualFaceplate componentId={selectedComp} state={state} onClose={() => setSelectedComp(null)} onAction={handleComponentAction} />
             {showQuickRef && <QuickReferenceCard onClose={() => setShowQuickRef(false)} />}
+            <AlarmCoachModal alarm={coachAlarm} allAlarms={state.alarms} onSelectAlarm={setCoachAlarm} onClose={() => setCoachAlarm(null)} />
+            {showShortcuts && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowShortcuts(false)}>
+                    <div className="bg-slate-900 border border-cyan-500/50 rounded-xl p-4 w-72 text-xs font-mono space-y-2 shadow-2xl" onClick={e => e.stopPropagation()}>
+                        <div className="text-cyan-300 font-black uppercase border-b border-slate-800 pb-1">Keyboard Shortcuts</div>
+                        <div className="flex justify-between"><span className="text-slate-400">Space</span><span className="text-white font-bold">Pause / Resume</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">R</span><span className="text-white font-bold">Reset System</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">1 / 2</span><span className="text-white font-bold">Single / Parallel</span></div>
+                        <div className="flex justify-between"><span className="text-slate-400">?</span><span className="text-white font-bold">Toggle Help</span></div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
