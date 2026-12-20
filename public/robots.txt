@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://livesimulators.com/lab/safeops-ups/sitemap.xml

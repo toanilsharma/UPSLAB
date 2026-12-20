@@ -15,6 +15,7 @@ import { QuickReferenceCard } from './components/QuickReferenceCard';
 import { AlarmCoachModal } from './components/AlarmCoachModal';
 import { VoltageControlCard } from './components/VoltageControlCard';
 import { LHSGridControls } from './components/LHSGridControls';
+import { downloadLogsCSV } from './utils/exportLogs';
 import { INITIAL_STATE, PROC_MAINT_BYPASS, PROC_RETURN_FROM_BYPASS, PROC_BLACK_START, PROC_COLD_START, PROC_EMERGENCY, PROC_FAILURE_RECOVERY } from './constants';
 import { calculatePowerFlow } from './services/engine';
 import { UPSController } from './services/UPSController';
@@ -1012,7 +1013,17 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                             <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-700" title="Minimize Telemetry Dock">▼</button>
                                         </div>
                                         {activeTab === 'LOGS' ? (
-                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1 relative" ref={logContainerRef}>
+                                                {logs.length > 0 && (
+                                                    <div className="sticky top-0 float-right flex gap-1">
+                                                        <button onClick={() => downloadLogsCSV(logs, 'ups-single-logs')} className="px-1.5 py-0.5 rounded bg-cyan-950 hover:bg-cyan-800 border border-cyan-600 text-[8px] font-bold text-cyan-200">
+                                                            CSV
+                                                        </button>
+                                                        <button onClick={() => setLogs([])} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[8px] font-bold text-slate-300">
+                                                            CLEAR
+                                                        </button>
+                                                    </div>
+                                                )}
                                                 {logs.map(l => (
                                                     <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
                                                         <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>

@@ -12,6 +12,7 @@ import { AlarmCoachModal } from './components/AlarmCoachModal';
 import { VoltageControlCard } from './components/VoltageControlCard';
 import { SyncOscilloscope } from './components/SyncOscilloscope';
 import { LHSGridControls } from './components/LHSGridControls';
+import { downloadLogsCSV } from './utils/exportLogs';
 import { MobileNav, MobileTab } from './components/MobileNav';
 import {
     INITIAL_DUAL_STATE,
@@ -674,9 +675,14 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                         {rightTab === 'LOGS' ? (
                                             <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1 relative">
                                                 {logs.length > 0 && (
-                                                    <button onClick={() => setLogs([])} className="sticky top-0 float-right px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[8px] font-bold text-slate-300">
-                                                        CLEAR
-                                                    </button>
+                                                    <div className="sticky top-0 float-right flex gap-1">
+                                                        <button onClick={() => downloadLogsCSV(logs, 'ups-2n-dual-logs')} className="px-1.5 py-0.5 rounded bg-cyan-950 hover:bg-cyan-800 border border-cyan-600 text-[8px] font-bold text-cyan-200">
+                                                            CSV
+                                                        </button>
+                                                        <button onClick={() => setLogs([])} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[8px] font-bold text-slate-300">
+                                                            CLEAR
+                                                        </button>
+                                                    </div>
                                                 )}
                                                 {logs.map(l => (
                                                     <div key={l.id} className="flex gap-2 text-slate-300">

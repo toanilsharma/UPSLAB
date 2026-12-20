@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { BatteryDischargeCurve } from './BatteryDischargeCurve';
+import { BatteryRuntimeBadge } from './BatteryRuntimeBadge';
 import { ComponentDetail, ComponentStatus } from '../parallel_types';
 
 interface FaceplateProps {
@@ -135,6 +136,7 @@ export const ParallelFaceplate: React.FC<FaceplateProps> = ({ type, data, onClos
                     <div className="grid grid-cols-2 gap-3">
                         {compName === 'battery' ? (
                             <div className="col-span-2 space-y-2">
+                                <BatteryRuntimeBadge chargeLevel={data.chargeLevel} currentAmps={data.current} soh={data.soh} />
                                 <BatteryDischargeCurve chargeLevel={data.chargeLevel} currentAmps={data.current} tempC={data.temp} soh={data.soh} />
                                 <button onClick={onClose} className="w-full bg-slate-700 hover:bg-cyan-600 text-white py-2 rounded text-xs font-bold border border-slate-600 transition-colors">
                                     CLOSE DIAGNOSTICS

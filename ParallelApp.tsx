@@ -20,6 +20,7 @@ import { AlarmCoachModal } from './components/AlarmCoachModal';
 import { VoltageControlCard } from './components/VoltageControlCard';
 import { SyncOscilloscope } from './components/SyncOscilloscope';
 import { LHSGridControls } from './components/LHSGridControls';
+import { downloadLogsCSV } from './utils/exportLogs';
 import { AchievementPanel, AchievementToast } from './components/AchievementPanel';
 import { audioService } from './services/audioService';
 import { achievementService, Achievement } from './services/achievementService';
@@ -1062,7 +1063,17 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                             <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-700" title="Minimize Telemetry Dock">▼</button>
                                         </div>
                                         {activeTab === 'LOGS' ? (
-                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1" ref={logContainerRef}>
+                                            <div className="flex-1 overflow-auto p-2 font-mono text-[10px] space-y-1 relative" ref={logContainerRef}>
+                                                {logs.length > 0 && (
+                                                    <div className="sticky top-0 float-right flex gap-1">
+                                                        <button onClick={() => downloadLogsCSV(logs, 'ups-parallel-logs')} className="px-1.5 py-0.5 rounded bg-cyan-950 hover:bg-cyan-800 border border-cyan-600 text-[8px] font-bold text-cyan-200">
+                                                            CSV
+                                                        </button>
+                                                        <button onClick={() => setLogs([])} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[8px] font-bold text-slate-300">
+                                                            CLEAR
+                                                        </button>
+                                                    </div>
+                                                )}
                                                 {logs.map(l => (
                                                     <div key={l.id} className="flex gap-2 text-slate-300 border-b border-slate-800/50 pb-0.5">
                                                         <span className="text-slate-500 w-14 shrink-0">{l.timestamp}</span>
@@ -1173,8 +1184,8 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                     )}
                 </div>
             )}
-            {/* FLOATING DEVELOPER CREDIT AT BOTTOM RIGHT */}
-            <div className="fixed bottom-2 right-2 z-50 text-[10px] text-slate-500 font-bold bg-slate-950/80 backdrop-blur-sm px-2 py-1 rounded border border-white/5 pointer-events-none select-none">
+            {/* DEVELOPER CREDIT (Positioned clear of RHS 4-CH Sync Scope) */}
+            <div className="fixed bottom-2 left-[152px] z-20 text-[10px] text-slate-500 font-bold bg-slate-950/80 backdrop-blur-sm px-2 py-1 rounded border border-white/5 pointer-events-none select-none">
                 Engineered by <span className="text-cyan-400 font-extrabold tracking-wider">Anil Sharma</span>
             </div>
             <AlarmCoachModal alarm={coachAlarm} allAlarms={state.alarms} onSelectAlarm={setCoachAlarm} onClose={() => setCoachAlarm(null)} />

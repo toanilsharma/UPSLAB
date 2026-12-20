@@ -2,6 +2,7 @@ import React from 'react';
 import { DualSimulationState, DualBreakerId, ComponentStatus } from '../dual_types';
 import { X, Power, RefreshCw, ArrowLeftRight } from 'lucide-react';
 import { BatteryDischargeCurve } from './BatteryDischargeCurve';
+import { BatteryRuntimeBadge } from './BatteryRuntimeBadge';
 
 interface DualFaceplateProps {
     componentId: string | null;
@@ -153,6 +154,7 @@ export const DualFaceplate: React.FC<DualFaceplateProps> = ({ componentId, state
                         <div className="flex justify-between"><span>Current:</span><span className="text-white">{train.battery.current.toFixed(1)} A</span></div>
                         <div className="flex justify-between"><span>Temp:</span><span className="text-amber-300">{train.battery.temp.toFixed(1)} °C</span></div>
                         <div className="flex justify-between"><span>Mid-Point V:</span><span className={state.faults.groundFault ? 'text-red-400 font-bold' : 'text-emerald-300'}>{state.faults.groundFault ? '+126V / -99V (SKEW)' : '+112.5V / -112.5V'}</span></div>
+                        <BatteryRuntimeBadge chargeLevel={train.battery.chargeLevel} currentAmps={train.battery.current} soh={train.battery.soh} />
                         <BatteryDischargeCurve chargeLevel={train.battery.chargeLevel} currentAmps={train.battery.current} tempC={train.battery.temp} soh={train.battery.soh} />
                     </div>
                 )}
