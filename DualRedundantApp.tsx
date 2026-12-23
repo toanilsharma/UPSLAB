@@ -650,10 +650,10 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                 />
                                 <LHSGridControls
                                     mainsV={state.controls.mainsSetpointV ?? 415}
-                                    mainsBV={state.controls.mainsBSetpointV ?? state.controls.mainsSetpointV ?? 415}
+                                    mainsBV={state.controls.mainsBSetpointV ?? 415}
                                     bypassV={state.controls.bypassSetpointV ?? 415}
                                     freqHz={state.controls.freqSetpointHz ?? 50.0}
-                                    mainsBFreqHz={state.controls.mainsBFreqHz ?? state.controls.freqSetpointHz ?? 50.0}
+                                    mainsBFreqHz={state.controls.mainsBFreqHz ?? 50.0}
                                     bypassFreqHz={state.controls.bypassFreqHz ?? 50.0}
                                     onChangeMains={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsSetpointV: v } }))}
                                     onChangeMainsB={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsBSetpointV: v } }))}
@@ -764,7 +764,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                                         bypassPhase={syncMode === 'BUS_AB' ? state.voltages.busBPhase : state.voltages.bypassPhase}
                                                         syncStatus={state.dsts.syncStatus}
                                                         inverterFreq={syncMode === 'B_BYP' ? state.frequencies.busB : state.frequencies.busA}
-                                                        bypassFreq={syncMode === 'BUS_AB' ? state.frequencies.busB : state.frequencies.utilityA}
+                                                        bypassFreq={syncMode === 'BUS_AB' ? state.frequencies.busB : (state.frequencies.bypass ?? 50.0)}
                                                         inverterVolt={syncMode === 'B_BYP' ? state.voltages.busB : state.voltages.busA}
                                                         bypassVolt={syncMode === 'BUS_AB' ? state.voltages.busB : (syncMode === 'B_BYP' ? state.voltages.bypassBInput : state.voltages.bypassAInput) * (110 / 415)}
                                                         hideTabs

@@ -216,10 +216,10 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     // 0. Utility & Bypass Sources (Independent Mains-A, Mains-B, Bypass Voltages & Frequencies)
     const genset = Boolean(s.controls?.gensetMode);
     const mainsABase = s.controls?.mainsSetpointV ?? 415;
-    const mainsBBase = s.controls?.mainsBSetpointV ?? mainsABase;
+    const mainsBBase = s.controls?.mainsBSetpointV ?? 415;
     const bypassBase = s.controls?.bypassSetpointV ?? 415;
     const mainsAFreqBase = s.controls?.freqSetpointHz ?? 50.0;
-    const mainsBFreqBase = s.controls?.mainsBFreqHz ?? mainsAFreqBase;
+    const mainsBFreqBase = s.controls?.mainsBFreqHz ?? 50.0;
     const bypassFreqBase = s.controls?.bypassFreqHz ?? 50.0;
 
     if (s.faults.mainsAFailure || mainsABase <= 10) {

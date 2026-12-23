@@ -1067,7 +1067,7 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                                     bypassPhase={state.voltages.bypassPhase} 
                                                     syncStatus={state.components.staticSwitch.syncStatus}
                                                     inverterFreq={state.frequencies.inverter}
-                                                    bypassFreq={state.frequencies.utility}
+                                                    bypassFreq={state.frequencies.bypass ?? state.frequencies.utility}
                                                     inverterVolt={state.components.inverter.voltageOut}
                                                     bypassVolt={state.voltages.bypassInput * (110 / 415)}
                                                     utilityVolt={state.voltages.utilityInput}
