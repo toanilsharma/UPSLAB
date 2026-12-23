@@ -217,28 +217,32 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
             setState(prev => {
                 let newState = calculateParallelPowerFlow(prev);
 
-                // AUTO MODE: Automatic recovery for both modules (IEC 62040-3 ±15%)
+                // AUTO MODE: Automatic recovery for both modules (IEC 62040-3 ±15% / ±5% Hz + hysteresis)
                 if (autoMode) {
-                    const mainsOK = newState.voltages.utilityInput >= 352.75 && newState.voltages.utilityInput <= 477.25;
+                    const mainsOK = newState.voltages.utilityInput >= 365 && newState.voltages.utilityInput <= 465
+                        && newState.frequencies.utility >= 47.5 && newState.frequencies.utility <= 52.5
+                        && !newState.faults.mainsFailure && !newState.faults.dcBusShortCircuit && !newState.faults.epo;
 
                     // Module 1 Auto-Recovery
                     const q1_1Closed = newState.breakers[ParallelBreakerId.Q1_1];
                     const dc1OK = newState.modules.module1.dcBusVoltage > 180;
 
-                    if (mainsOK && q1_1Closed && newState.modules.module1.rectifier.status === ComponentStatus.OFF) {
+                    if (mainsOK && q1_1Closed && !newState.faults.module1RectFault && newState.modules.module1.rectifier.status === ComponentStatus.OFF) {
                         newState.modules.module1.rectifier.status = ComponentStatus.STARTING;
                         addLog('AUTO M1: Rectifier Starting', 'INFO');
                     }
                     if (dc1OK && newState.modules.module1.rectifier.status === ComponentStatus.NORMAL &&
-                        newState.modules.module1.inverter.status === ComponentStatus.OFF && 
-                        !activeProcedure) {
+                        newState.modules.module1.inverter.status === ComponentStatus.OFF &&
+                        !newState.faults.module1InvFault && !newState.faults.epo && !activeProcedure) {
                         newState.modules.module1.inverter.status = ComponentStatus.STARTING;
                         addLog('AUTO M1: Inverter Starting', 'INFO');
                     }
                     if (newState.modules.module1.inverter.status === ComponentStatus.NORMAL &&
                         newState.modules.module1.inverter.voltageOut > 99 &&
                         newState.modules.module1.staticSwitch.mode === 'BYPASS' &&
-                        !newState.modules.module1.staticSwitch.forceBypass) {
+                        !newState.modules.module1.staticSwitch.forceBypass &&
+                        newState.modules.module1.staticSwitch.syncError < 5 &&
+                        !newState.faults.outputShortCircuit && !newState.faults.epo) {
 
                         // PARALLEL AUTO-SAFETY: Check M2 Status
                         const m2OnBypass = newState.modules.module2.staticSwitch.mode === 'BYPASS' && newState.breakers[ParallelBreakerId.Q4_2];
@@ -266,20 +270,22 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                     const q1_2Closed = newState.breakers[ParallelBreakerId.Q1_2];
                     const dc2OK = newState.modules.module2.dcBusVoltage > 180;
 
-                    if (mainsOK && q1_2Closed && newState.modules.module2.rectifier.status === ComponentStatus.OFF) {
+                    if (mainsOK && q1_2Closed && !newState.faults.module2RectFault && newState.modules.module2.rectifier.status === ComponentStatus.OFF) {
                         newState.modules.module2.rectifier.status = ComponentStatus.STARTING;
                         addLog('AUTO M2: Rectifier Starting', 'INFO');
                     }
                     if (dc2OK && newState.modules.module2.rectifier.status === ComponentStatus.NORMAL &&
-                        newState.modules.module2.inverter.status === ComponentStatus.OFF && 
-                        !activeProcedure) {
+                        newState.modules.module2.inverter.status === ComponentStatus.OFF &&
+                        !newState.faults.module2InvFault && !newState.faults.epo && !activeProcedure) {
                         newState.modules.module2.inverter.status = ComponentStatus.STARTING;
                         addLog('AUTO M2: Inverter Starting', 'INFO');
                     }
                     if (newState.modules.module2.inverter.status === ComponentStatus.NORMAL &&
                         newState.modules.module2.inverter.voltageOut > 99 &&
                         newState.modules.module2.staticSwitch.mode === 'BYPASS' &&
-                        !newState.modules.module2.staticSwitch.forceBypass) {
+                        !newState.modules.module2.staticSwitch.forceBypass &&
+                        newState.modules.module2.staticSwitch.syncError < 5 &&
+                        !newState.faults.outputShortCircuit && !newState.faults.epo) {
 
                         // PARALLEL AUTO-SAFETY: Check M1 Status
                         const m1OnBypass = newState.modules.module1.staticSwitch.mode === 'BYPASS' && newState.breakers[ParallelBreakerId.Q4_1];

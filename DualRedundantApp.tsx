@@ -97,10 +97,63 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
         if (simSpeed === 0) return;
         const ms = simSpeed === 5 ? 40 : 200;
         const timer = setInterval(() => {
-            setState(prev => calculateDualPowerFlow(prev));
+            setState(prev => {
+                const next = calculateDualPowerFlow(prev);
+
+                // AUTO MODE: Independent Train-A & Train-B automatic recovery when inputs return within IEC 62040-3 tolerance
+                if (autoMode && !next.faults.epo) {
+                    const mainsAOK = next.voltages.utilityAInput >= 365 && next.voltages.utilityAInput <= 465
+                        && next.frequencies.utilityA >= 47.5 && next.frequencies.utilityA <= 52.5
+                        && !next.faults.mainsAFailure && !next.faults.trainARectFault && !next.faults.dcBusAShortCircuit;
+                    if (mainsAOK && next.breakers[DualBreakerId.Q1_A] && next.trains.trainA.rectifier.status === ComponentStatus.OFF) {
+                        next.trains.trainA.rectifier.status = ComponentStatus.STARTING;
+                        addLog('AUTO UPS-A: Rectifier Starting (Mains-A Restored)', 'INFO');
+                    }
+                    if (next.trains.trainA.dcBusVoltage > 180 && next.trains.trainA.rectifier.status === ComponentStatus.NORMAL &&
+                        next.trains.trainA.inverter.status === ComponentStatus.OFF &&
+                        !next.faults.trainAInvFault && !activeProcedure) {
+                        next.trains.trainA.inverter.status = ComponentStatus.STARTING;
+                        addLog('AUTO UPS-A: Inverter Starting (DC-A Stable)', 'INFO');
+                    }
+                    if (next.trains.trainA.inverter.status === ComponentStatus.NORMAL &&
+                        next.trains.trainA.inverter.voltageOut > 99 &&
+                        next.trains.trainA.staticSwitch.mode === 'BYPASS' &&
+                        !next.trains.trainA.staticSwitch.forceBypass &&
+                        next.trains.trainA.staticSwitch.syncError < 5 &&
+                        !next.faults.busAShortCircuit) {
+                        next.trains.trainA.staticSwitch.mode = 'INVERTER';
+                        addLog('AUTO UPS-A: STS-A Transferred to Inverter', 'INFO');
+                    }
+
+                    const mainsBOK = next.voltages.utilityBInput >= 365 && next.voltages.utilityBInput <= 465
+                        && next.frequencies.utilityB >= 47.5 && next.frequencies.utilityB <= 52.5
+                        && !next.faults.mainsBFailure && !next.faults.trainBRectFault && !next.faults.dcBusBShortCircuit;
+                    if (mainsBOK && next.breakers[DualBreakerId.Q1_B] && next.trains.trainB.rectifier.status === ComponentStatus.OFF) {
+                        next.trains.trainB.rectifier.status = ComponentStatus.STARTING;
+                        addLog('AUTO UPS-B: Rectifier Starting (Mains-B Restored)', 'INFO');
+                    }
+                    if (next.trains.trainB.dcBusVoltage > 180 && next.trains.trainB.rectifier.status === ComponentStatus.NORMAL &&
+                        next.trains.trainB.inverter.status === ComponentStatus.OFF &&
+                        !next.faults.trainBInvFault && !activeProcedure) {
+                        next.trains.trainB.inverter.status = ComponentStatus.STARTING;
+                        addLog('AUTO UPS-B: Inverter Starting (DC-B Stable)', 'INFO');
+                    }
+                    if (next.trains.trainB.inverter.status === ComponentStatus.NORMAL &&
+                        next.trains.trainB.inverter.voltageOut > 99 &&
+                        next.trains.trainB.staticSwitch.mode === 'BYPASS' &&
+                        !next.trains.trainB.staticSwitch.forceBypass &&
+                        next.trains.trainB.staticSwitch.syncError < 5 &&
+                        !next.faults.busBShortCircuit) {
+                        next.trains.trainB.staticSwitch.mode = 'INVERTER';
+                        addLog('AUTO UPS-B: STS-B Transferred to Inverter', 'INFO');
+                    }
+                }
+
+                return next;
+            });
         }, ms);
         return () => clearInterval(timer);
-    }, [simSpeed]);
+    }, [simSpeed, autoMode, activeProcedure, addLog]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {

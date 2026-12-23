@@ -128,32 +128,35 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                 // 2. Physics Engine
                 next = calculatePowerFlow(next);
 
-                // 3. AUTO MODE: Automatic recovery when conditions are met (IEC 62040-3 ±15%)
-                if (autoMode) {
-                    const mainsOK = next.voltages.utilityInput >= 352.75 && next.voltages.utilityInput <= 477.25;
+                // 3. AUTO MODE: Automatic recovery when conditions are met (IEC 62040-3 ±15% / ±5% Hz + hysteresis)
+                if (autoMode && next.upsMode !== UPSMode.EMERGENCY_SHUTDOWN) {
+                    const mainsOK = next.voltages.utilityInput >= 365 && next.voltages.utilityInput <= 465
+                        && next.frequencies.utility >= 47.5 && next.frequencies.utility <= 52.5
+                        && !next.faults.mainsFailure && !next.faults.dcBusShortCircuit;
                     const q1Closed = next.breakers.Q1;
                     const dcOK = next.voltages.dcBus > 180;
 
-                    // Auto-start rectifier when mains is available and Q1 is closed
+                    // Auto-start rectifier when mains is restored within tolerance and Q1 is closed
                     if (mainsOK && q1Closed && next.components.rectifier.status === ComponentStatus.OFF) {
                         next.components.rectifier.status = ComponentStatus.STARTING;
                         addLog('AUTO: Rectifier Starting (Mains Restored)', 'INFO');
                     }
 
-                    // Auto-start inverter when DC bus is stable and rectifier is normal
-                    // (Disabled during procedures so user can manually start it as per SOP)
+                    // Auto-start inverter when DC bus is stable and rectifier is normal (disabled during SOPs)
                     if (dcOK && next.components.rectifier.status === ComponentStatus.NORMAL &&
-                        (next.components.inverter.status === ComponentStatus.OFF || next.components.inverter.status === ComponentStatus.FAULT) && 
+                        next.components.inverter.status === ComponentStatus.OFF &&
                         !activeProcedure) {
                         next.components.inverter.status = ComponentStatus.STARTING;
                         addLog('AUTO: Inverter Starting (DC Stable)', 'INFO');
                     }
 
-                    // Auto-transfer to inverter when inverter is ready and on bypass
+                    // Auto-transfer to inverter when inverter is ready, synced (<5°), and not forced to bypass
                     if (next.components.inverter.status === ComponentStatus.NORMAL &&
                         next.components.inverter.voltageOut > 99 &&
                         next.components.staticSwitch.mode === 'BYPASS' &&
-                        !next.components.staticSwitch.forceBypass) {
+                        !next.components.staticSwitch.forceBypass &&
+                        next.components.staticSwitch.syncError < 5 &&
+                        !next.faults.outputShortCircuit) {
                         next.components.staticSwitch.mode = 'INVERTER';
                         next.upsMode = UPSMode.ONLINE;
                         addLog('AUTO: Transferred to Inverter', 'INFO');
