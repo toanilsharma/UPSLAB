@@ -70,6 +70,7 @@ export interface DualSimulationState {
     frequencies: {
         utilityA: number;
         utilityB: number;
+        bypass?: number;
         busA: number;
         busB: number;
     };
@@ -126,7 +127,11 @@ export interface DualSimulationState {
         gensetMode: boolean;
         hvacFailure: boolean;
         mainsSetpointV?: number;
+        mainsBSetpointV?: number;
         bypassSetpointV?: number;
+        freqSetpointHz?: number;
+        mainsBFreqHz?: number;
+        bypassFreqHz?: number;
     };
     alarms: string[];
     lastTick: number;

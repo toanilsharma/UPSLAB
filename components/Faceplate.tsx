@@ -125,6 +125,12 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                             {type === 'inverter' && (
                                 <>
                                     <div className="col-span-2 bg-slate-900 p-2 rounded flex justify-between items-center text-[11px] font-mono">
+                                        <span className="text-slate-500">SYNC CLOCK</span>
+                                        <span className={data.syncError < 2 ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                                            {data.syncError < 2 ? 'PLL LOCKED (BYP)' : 'CRYSTAL 50.00 Hz'}
+                                        </span>
+                                    </div>
+                                    <div className="col-span-2 bg-slate-900 p-2 rounded flex justify-between items-center text-[11px] font-mono">
                                         <span className="text-slate-500">3Ø VOLT</span>
                                         <span className="text-green-400">
                                             L1:{volt}V · L2:{(Number(volt) > 0 ? Number(volt) - 0.2 : 0).toFixed(1)}V · L3:{(Number(volt) > 0 ? Number(volt) + 0.1 : 0).toFixed(1)}V
@@ -165,7 +171,7 @@ export const Faceplate: React.FC<FaceplateProps> = ({ type, data, onClose, onAct
                                 <span className="text-slate-400">STS PATH:</span>
                                 <span className={`font-black ${data.mode === 'BYPASS' ? 'text-amber-300' : 'text-emerald-300'}`}>
                                     {data.mode === 'BYPASS'
-                                        ? (data.forceBypass ? 'MANUAL FORCE BYPASS' : state.controls?.ecoMode ? 'ECO MODE (AUTO BYPASS)' : 'AUTO STATIC BYPASS')
+                                        ? (data.forceBypass ? 'MANUAL FORCE BYPASS' : 'AUTO / ECO BYPASS')
                                         : 'INVERTER (VFI ONLINE)'}
                                 </span>
                             </div>

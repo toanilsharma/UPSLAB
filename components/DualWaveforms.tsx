@@ -39,14 +39,16 @@ export const DualWaveforms: React.FC<{ state: DualSimulationState }> = ({ state 
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                     <span className="text-slate-100 font-black tracking-wider uppercase">SYSTEM POWER ANALYZER (2N)</span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                     <button
                         onClick={() => setShowFFT(f => !f)}
                         className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold border ${showFFT ? 'bg-cyan-800 border-cyan-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
                     >
                         {showFFT ? 'FFT' : 'TIME'}
                     </button>
-                    <span className="text-slate-300">500ms/div · THD {state.thd.toFixed(1)}% · CF {nonLin ? '2.45' : '1.41'} · ΔΦ {state.dsts.syncError.toFixed(1)}°</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-300 font-bold">THD {state.thd.toFixed(1)}%</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">CF {nonLin ? '2.45' : '1.41'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-emerald-300 font-bold">ΔΦ {state.dsts.syncError.toFixed(1)}°</span>
                 </div>
             </div>
             {showFFT ? (

@@ -135,6 +135,14 @@ export const DualFaceplate: React.FC<DualFaceplateProps> = ({ componentId, state
                             <div className="flex justify-between"><span>Status:</span><span className={train[subType].status === ComponentStatus.NORMAL ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>{train[subType].status}</span></div>
                             <div className="flex justify-between"><span>Output:</span><span className="text-white">{train[subType].voltageOut.toFixed(1)} V</span></div>
                             <div className="flex justify-between"><span>Temp:</span><span className="text-cyan-300">{train[subType].temperature.toFixed(1)} °C</span></div>
+                            {subType === 'inverter' && (
+                                <div className="flex justify-between">
+                                    <span>Sync Clock:</span>
+                                    <span className={train.staticSwitch.syncError < 2 ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                                        {train.staticSwitch.syncError < 2 ? 'PLL LOCKED' : 'CRYSTAL 50.00Hz'}
+                                    </span>
+                                </div>
+                            )}
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                             <button onClick={() => onAction(componentId, 'START')} className="py-2 rounded bg-emerald-700 hover:bg-emerald-600 font-bold text-white flex items-center justify-center gap-1">

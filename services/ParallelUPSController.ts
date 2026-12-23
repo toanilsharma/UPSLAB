@@ -129,9 +129,10 @@ export class ParallelUPSController {
             state.modules.module2.inverter.status = ComponentStatus.FAULT;
         }
 
-        // Calculate conditions (IEC 62040-3 ±15% Rectifier, ±10% Bypass)
-        const mainsOK = state.voltages.utilityInput >= 352.75 && state.voltages.utilityInput <= 477.25;
-        const bypassOK = state.voltages.bypassInput >= 373.5 && state.voltages.bypassInput <= 456.5;
+        // Calculate conditions (IEC 62040-3 ±15% V / ±5% Freq Rectifier, ±10% V / ±1% Freq Bypass)
+        const mainsOK = state.voltages.utilityInput >= 352.75 && state.voltages.utilityInput <= 477.25 && state.frequencies.utility >= 47.5 && state.frequencies.utility <= 52.5;
+        const bypHz = state.frequencies.bypass ?? state.frequencies.utility;
+        const bypassOK = state.voltages.bypassInput >= 373.5 && state.voltages.bypassInput <= 456.5 && bypHz >= 49.5 && bypHz <= 50.5;
 
         // Calculate available modules & N+1 Battery Readiness
         state.availableModules = this.calculateAvailableModules(state);
@@ -330,6 +331,9 @@ export class ParallelUPSController {
 
         if (comp === 'staticSwitch') {
             if (command.action === 'TO_INVERTER') {
+                if (state.breakers[ParallelBreakerId.Q3_1] || state.breakers[ParallelBreakerId.Q3_2]) {
+                    return { newState: prevState, log: `ERROR: Open Maintenance Bypass (Q3) before returning STS to INVERTER` };
+                }
                 if (module.inverter.status !== ComponentStatus.NORMAL || module.inverter.voltageOut <= 99) {
                     return { newState: prevState, log: `ERROR: ${modName} Inverter not ready` };
                 }
@@ -352,7 +356,20 @@ export class ParallelUPSController {
                 }
             }
             if (command.action === 'TO_BYPASS') {
+                const bypHzCmd = state.frequencies.bypass ?? state.frequencies.utility;
+                const bypInTol = state.voltages.bypassInput >= 373.5 && state.voltages.bypassInput <= 456.5 && bypHzCmd >= 49.5 && bypHzCmd <= 50.5;
+                const q2Id = modName === 'module1' ? ParallelBreakerId.Q2_1 : ParallelBreakerId.Q2_2;
+                const otherQ2Id = modName === 'module1' ? ParallelBreakerId.Q2_2 : ParallelBreakerId.Q2_1;
+                if (!bypInTol || !state.breakers[q2Id]) {
+                    return { newState: prevState, log: `ERROR: Bypass unavailable or out of ±10% tolerance` };
+                }
+                if (module.staticSwitch.syncError > 5) {
+                    return { newState: prevState, log: `ERROR: Transfer blocked — Out of Sync (${module.staticSwitch.syncError.toFixed(1)}° > 5°)` };
+                }
                 if (myBreakerQ4 && otherBreakerQ4) {
+                    if (!state.breakers[otherQ2Id]) {
+                        return { newState: prevState, log: `ERROR: Both Q2-1 and Q2-2 must be closed for symmetrical Bypass transfer` };
+                    }
                     // Symmetrical parallel transfer
                     module.staticSwitch.mode = 'BYPASS';
                     module.staticSwitch.forceBypass = true;

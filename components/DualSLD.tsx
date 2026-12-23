@@ -76,17 +76,17 @@ const PowerLine = ({ d, energized, voltageLevel = '110V', thick = false, warning
     );
 };
 
-const FlowDots = ({ d, energized, color = '#ecfdf5', amps = 120 }: { d: string; energized: boolean; color?: string; amps?: number }) => {
+const FlowDots = ({ d, energized, color = '#ecfdf5', amps = 120, reverse = false }: { d: string; energized: boolean; color?: string; amps?: number; reverse?: boolean }) => {
     if (!energized) return null;
     const dur = amps > 260 ? '0.75s' : amps > 110 ? '1.15s' : '1.65s';
     const half = amps > 260 ? '0.375s' : amps > 110 ? '0.575s' : '0.825s';
     return (
         <g pointerEvents="none">
             <circle r="2.4" fill={color} opacity="0.95">
-                <animateMotion dur={dur} repeatCount="indefinite" path={d} />
+                <animateMotion dur={dur} repeatCount="indefinite" path={d} keyPoints={reverse ? '1;0' : '0;1'} keyTimes="0;1" calcMode="linear" />
             </circle>
             <circle r="2.4" fill={color} opacity="0.75">
-                <animateMotion dur={dur} begin={half} repeatCount="indefinite" path={d} />
+                <animateMotion dur={dur} begin={half} repeatCount="indefinite" path={d} keyPoints={reverse ? '1;0' : '0;1'} keyTimes="0;1" calcMode="linear" />
             </circle>
         </g>
     );
@@ -261,11 +261,22 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
 
         return (
             <g transform={`translate(0, ${yOff})`}>
-                <rect x="8" y="4" width="750" height="226" rx="7" fill="#0f172a" fillOpacity="0.45" stroke="#1e293b" strokeWidth="1.2" />
+                <rect x="8" y="4" width="750" height="220" rx="7" fill="#0f172a" fillOpacity="0.45" stroke="#1e293b" strokeWidth="1.2" />
                 {/* Maintenance Bypass Interlock Zone */}
                 <rect x="225" y="10" width="490" height="62" rx="4" fill="none" stroke="#f59e0b" strokeOpacity="0.28" strokeWidth="1" strokeDasharray="4 3" />
                 <rect x="16" y="10" width="96" height="17" rx="3" fill="#0c4a6e" />
                 <text x="64" y="22" textAnchor="middle" className="fill-cyan-300 text-[10.5px] font-black">{title}</text>
+                {(() => {
+                    const mLabel = breakers[bIds.q3] ? 'MAINT BYP' : stsByp ? 'STATIC BYP' : isDischarging ? 'BATT MODE' : invLive && breakers[bIds.q4] ? 'ONLINE' : 'STANDBY';
+                    const mBg = breakers[bIds.q3] || stsByp ? '#78350f' : isDischarging ? '#7c2d12' : invLive && breakers[bIds.q4] ? '#064e3b' : '#1e293b';
+                    const mTxt = breakers[bIds.q3] || stsByp ? 'fill-amber-300' : isDischarging ? 'fill-orange-300' : invLive && breakers[bIds.q4] ? 'fill-emerald-300' : 'fill-slate-400';
+                    return (
+                        <g transform="translate(118, 10)">
+                            <rect width="66" height="17" rx="3" fill={mBg} />
+                            <text x="33" y="11.5" textAnchor="middle" className={`text-[8.5px] font-black ${mTxt}`}>{mLabel}</text>
+                        </g>
+                    );
+                })()}
 
                 {/* Utility B (Bypass) */}
                 <g onMouseEnter={() => setHoverTip({ name: `${title} Utility-B Bypass Feed`, metrics: bypLive ? `${bypV.toFixed(0)}V AC (${bypV >= 374 && bypV <= 456 ? 'LIVE' : 'OOT ±10%'})` : '0V (OFF)' })} onMouseLeave={() => setHoverTip(null)} className="cursor-help">
@@ -292,7 +303,7 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 <text x="205" y="65" textAnchor="middle" className={`text-[9px] font-mono font-bold ${bypLive && (bypV < 374 || bypV > 456) ? 'fill-red-400' : 'fill-amber-300'}`}>{(bypV * (110 / 415)).toFixed(0)}V BYP</text>
                 <Breaker x={250} y={51} label={bIds.q2.replace('_', '-')} rating="400A" isOpen={!breakers[bIds.q2]} isEnergized={bypLive} isBlocked={blockedBreakerId === bIds.q2} isHighlighted={highlightTarget === bIds.q2} ansiColors={ansiColors} onClick={() => onBreakerToggle(bIds.q2)} onHover={() => setHoverTip({ name: `${bIds.q2.replace('_', '-')} — Static Bypass Input Breaker (400A)`, metrics: bypLive ? '110V AC Bypass Ready' : '0V Bypass' })} onLeave={() => setHoverTip(null)} />
                 <PowerLine d="M265,51 L618,51 L618,68" energized={q2Live} voltageLevel="BYP" thick />
-                <FlowDots d="M94,51 L618,51 L618,68" energized={q2Live && stsByp} color="#fbbf24" />
+                <FlowDots d="M94,51 L618,51 L618,68" energized={q2Live && stsByp && breakers[bIds.q4] && busOutLive} color="#fbbf24" />
 
                 {/* Maintenance Bypass (y=26, Q3 at x=400, joins STS output bus at x=738, y=108) */}
                 <text x="505" y="19" textAnchor="middle" className="fill-orange-300 text-[10px] font-bold">MAINT BYPASS</text>
@@ -307,7 +318,7 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 <Breaker x={172} y={115} label={bIds.q1.replace('_', '-')} rating="250A" isOpen={!breakers[bIds.q1]} isEnergized={uLive} isBlocked={blockedBreakerId === bIds.q1} isHighlighted={highlightTarget === bIds.q1} tripped={dcShort} ansiColors={ansiColors} onClick={() => onBreakerToggle(bIds.q1)} onHover={() => setHoverTip({ name: `${bIds.q1.replace('_', '-')} — Rectifier Input Breaker (250A)`, metrics: `${uV.toFixed(0)}V AC`, interlock: dcShort ? 'ANSI 76 LOCKOUT: Active DC Short Circuit' : undefined })} onLeave={() => setHoverTip(null)} />
                 <PowerLine d="M187,115 L250,115" energized={uLive && breakers[bIds.q1]} voltageLevel="415V" thick />
                 <LCFilter x={218} y={115} color={uLive && breakers[bIds.q1] ? '#38bdf8' : '#64748b'} label="AC FLT" spec="0.55mH/48µF" onHover={() => setHoverTip({ name: `${title} AC Input Harmonic Filter`, metrics: '0.55mH / 48µF · IEEE 519 <5% THDi' })} onLeave={() => setHoverTip(null)} />
-                <FlowDots d="M94,115 L250,115" energized={uLive && breakers[bIds.q1] && t.rectifier.status === ComponentStatus.NORMAL} color="#38bdf8" />
+                <FlowDots d="M94,115 L250,115" energized={uLive && breakers[bIds.q1] && t.rectifier.status === ComponentStatus.NORMAL && ((invLive && !stsByp && breakers[bIds.q4] && busOutLive) || isCharging)} color="#38bdf8" />
 
                 <BoxComp x={250} y={89} w={64} h={52} label="RECT" status={t.rectifier.status} heatFill={getHeatFill(t.rectifier.temperature, showThermal)} onClick={() => onComponentClick(`${key}.rectifier`)} onHover={() => setHoverTip({ name: `${title} Controlled Rectifier`, metrics: `${t.rectifier.voltageOut.toFixed(0)}V DC · ${t.rectifier.temperature.toFixed(1)}°C` })} onLeave={() => setHoverTip(null)}>
                     <path d="M18,34 L32,16 L46,34 Z" fill="none" stroke={t.rectifier.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} strokeWidth="1.8" />
@@ -323,6 +334,8 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
 
                 {/* DC Link (x=314..468) & Vertical Battery Breaker QF1 (x=391, y=156) */}
                 <PowerLine d="M314,115 L468,115" energized={t.dcBusVoltage > 50} voltageLevel="225DC" thick />
+                <FlowDots d="M314,115 L391,115" energized={uLive && breakers[bIds.q1] && t.rectifier.status === ComponentStatus.NORMAL && ((invLive && !stsByp && breakers[bIds.q4] && busOutLive) || isCharging)} color="#facc15" />
+                <FlowDots d="M391,115 L468,115" energized={t.dcBusVoltage > 50 && invLive && !stsByp && breakers[bIds.q4] && busOutLive} color="#facc15" />
                 <LCFilter x={338} y={115} color={t.dcBusVoltage > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="0.75mH/18mF" fault={faults.dcLinkCapacitorFailure} onHover={() => setHoverTip({ name: `${title} DC Link L-C Filter`, metrics: `0.75mH / 18mF · ${t.dcBusVoltage.toFixed(0)}V DC` })} onLeave={() => setHoverTip(null)} />
                 <Node x={391} y={115} color={t.dcBusVoltage > 50 ? '#eab308' : '#475569'} />
                 <text x="391" y="101" textAnchor="middle" className="fill-yellow-300 text-[9.5px] font-mono font-bold">⚡ +225VDC</text>
@@ -335,6 +348,7 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 </g>
                 <Breaker x={391} y={156} label={bIds.qf1.replace('_', '-')} rating="400A" vertical isOpen={!breakers[bIds.qf1]} isEnergized={t.dcBusVoltage > 50 || t.battery.chargeLevel > 0} isBlocked={blockedBreakerId === bIds.qf1} isHighlighted={highlightTarget === bIds.qf1} tripped={dcShort} ansiColors={ansiColors} onClick={() => onBreakerToggle(bIds.qf1)} onHover={() => setHoverTip({ name: `${bIds.qf1.replace('_', '-')} — Battery Disconnect Breaker (400A)`, metrics: `${t.battery.voltage.toFixed(0)}V DC · ${t.battery.current.toFixed(1)}A`, interlock: dcShort ? 'ANSI 76 LOCKOUT: DC Short Active' : t.dcBusVoltage < 200 && !breakers[bIds.qf1] ? 'INTERLOCK: Pre-charge DC >=200V before closing' : undefined })} onLeave={() => setHoverTip(null)} />
                 <PowerLine d="M391,171 L391,184" energized={t.battery.chargeLevel > 0} voltageLevel="225DC" thick />
+                <FlowDots d="M391,115 L391,184" energized={breakers[bIds.qf1] && (isCharging || isDischarging)} reverse={isDischarging} color={isDischarging ? '#fb923c' : '#22d3ee'} amps={Math.abs(t.battery.current)} />
                 {breakers[bIds.qf1] && (
                     <text x="415" y="160" className={`text-[9px] font-mono font-bold ${isDischarging ? 'fill-amber-300 animate-pulse' : isCharging ? 'fill-cyan-300' : 'fill-slate-300'}`}>
                         {isDischarging ? '▲ DISCHG' : isCharging ? '▼ CHG' : 'FLOAT'}
@@ -371,7 +385,7 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 </BoxComp>
                 <PowerLine d="M532,118 L590,118" energized={invLive} voltageLevel="110V" thick />
                 <LCFilter x={560} y={118} color={invLive ? '#22c55e' : '#64748b'} label="LC FLT" spec="80µH/600µF" onHover={() => setHoverTip({ name: `${title} Sine-Wave Output LC Filter`, metrics: '80µH / 600µF · THD <2%' })} onLeave={() => setHoverTip(null)} />
-                <FlowDots d="M532,118 L590,118" energized={invLive && !stsByp} />
+                <FlowDots d="M532,118 L590,118" energized={invLive && !stsByp && breakers[bIds.q4] && busOutLive} color="#4ade80" />
 
                 {/* STS (x=590..646, y=68..146) */}
                 <BoxComp x={590} y={68} w={56} h={78} label="STS" status={ComponentStatus.NORMAL} onClick={() => onComponentClick(`${key}.staticSwitch`)} onHover={() => setHoverTip({ name: `${title} Static Transfer Switch (STS)`, metrics: `Mode: ${t.staticSwitch.mode} · Sync ΔΦ ${t.staticSwitch.syncError.toFixed(1)}°` })} onLeave={() => setHoverTip(null)}>
@@ -391,7 +405,8 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 <Breaker x={692} y={108} label={bIds.q4.replace('_', '-')} rating="400A" isOpen={!breakers[bIds.q4]} isEnergized={stsOutLive} isBlocked={blockedBreakerId === bIds.q4} isHighlighted={highlightTarget === bIds.q4} tripped={key === 'trainA' ? faults.busAShortCircuit : faults.busBShortCircuit} ansiColors={ansiColors} onClick={() => onBreakerToggle(bIds.q4)} onHover={() => setHoverTip({ name: `${bIds.q4.replace('_', '-')} — UPS Output Breaker (400A)`, metrics: `${(key === 'trainA' ? voltages.busA : voltages.busB).toFixed(0)}V AC`, interlock: t.staticSwitch.syncError > 5 && !breakers[bIds.q4] ? 'ANSI 25: Sync error >5°' : undefined })} onLeave={() => setHoverTip(null)} />
                 <PowerLine d="M707,108 L786,108" energized={busOutLive} voltageLevel={stsByp || breakers[bIds.q3] ? 'BYP' : '110V'} thick />
                 <Node x={738} y={108} color={busOutLive ? '#22c55e' : '#475569'} />
-                <FlowDots d="M646,108 L786,108" energized={busOutLive && breakers[bIds.q4]} amps={key === 'trainA' ? state.busAAmps : state.busBAmps} />
+                <FlowDots d="M646,108 L786,108" energized={stsOutLive && breakers[bIds.q4] && busOutLive} color={stsByp ? '#fbbf24' : '#4ade80'} amps={key === 'trainA' ? state.busAAmps : state.busBAmps} />
+                <FlowDots d="M738,108 L786,108" energized={breakers[bIds.q3] && bypLive && !breakers[bIds.q4] && busOutLive} color="#fbbf24" amps={key === 'trainA' ? state.busAAmps : state.busBAmps} />
                 {showValues && (
                     <text x="762" y="96" textAnchor="middle" className="fill-cyan-300 text-[8.5px] font-mono font-bold">
                         {(key === 'trainA' ? voltages.busA : voltages.busB).toFixed(0)}V
@@ -456,13 +471,13 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                 </div>
             )}
 
-            <svg viewBox="0 0 1160 550" className="w-full h-full select-none transition-transform duration-150" style={{ transform: `scale(${zoom})` }}>
+            <svg viewBox="0 0 1160 532" className="w-full h-full select-none transition-transform duration-150" style={{ transform: `scale(${zoom})` }}>
                 <defs>
                     <pattern id="dual-grid" width="28" height="28" patternUnits="userSpaceOnUse">
                         <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" strokeWidth="0.6" />
                     </pattern>
                 </defs>
-                <rect width="1160" height="550" fill="url(#dual-grid)" />
+                <rect width="1160" height="532" fill="url(#dual-grid)" />
 
                 <text x="580" y="16" textAnchor="middle" className="fill-slate-200 text-[11px] font-black tracking-widest uppercase">
                     2N DUAL REDUNDANT UPS &amp; DOWNSTREAM DISTRIBUTION (ACDB-A/B · DSTS-1 · DCS · FIELD)
@@ -474,6 +489,9 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
 
                 {/* ACDB-A BUSBAR (x=786, y=68..235) */}
                 <line x1="786" y1="68" x2="786" y2="235" stroke={busAColor} strokeWidth="5.5" strokeLinecap="round" />
+                <FlowDots d="M786,130 L786,74" energized={loads.dcsPsuA} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                <FlowDots d="M786,130 L786,170" energized={(dstsFeedALive && dsts.selectedSource === 'A' && dstsOutLive) || (breakers[DualBreakerId.CB_DSTS_MBP] && busALive)} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                <FlowDots d="M786,170 L786,225" energized={loads.singleCordLive} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
                 <Node x={786} y={130} color={busAColor} />
                 <text x="786" y="57" textAnchor="middle" className={`text-[9.5px] font-black ${busALive ? (busAIsByp ? 'fill-amber-300' : 'fill-emerald-300') : 'fill-slate-500'}`}>ACDB-A</text>
                 {showValues && <text x="786" y="45" textAnchor="middle" className="fill-cyan-300 text-[9px] font-mono font-bold">{state.busAAmps.toFixed(0)}A</text>}
@@ -486,6 +504,8 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
 
                 {/* ACDB-B BUSBAR (x=786, y=300..470) */}
                 <line x1="786" y1="300" x2="786" y2="470" stroke={busBColor} strokeWidth="5.5" strokeLinecap="round" />
+                <FlowDots d="M786,376 L786,312" energized={loads.dcsPsuB} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
+                <FlowDots d="M786,376 L786,348" energized={dstsFeedBLive && dsts.selectedSource === 'B' && dstsOutLive} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
                 <Node x={786} y={376} color={busBColor} />
                 <text x="786" y="290" textAnchor="middle" className={`text-[9.5px] font-black ${busBLive ? (busBIsByp ? 'fill-amber-300' : 'fill-emerald-300') : 'fill-slate-500'}`}>ACDB-B</text>
                 {showValues && <text x="786" y="278" textAnchor="middle" className="fill-cyan-300 text-[9px] font-mono font-bold">{state.busBAmps.toFixed(0)}A</text>}
@@ -496,140 +516,140 @@ export const DualSLD: React.FC<DualSLDProps> = ({ state, onBreakerToggle, onComp
                     </g>
                 )}
 
-                {/* FEEDER 1: DCS / SIS DUAL-PSU CABINET (Compact x=925..1142) */}
+                {/* FEEDER 1: DCS / SIS DUAL-PSU CABINET (20% reduced box) */}
                 <PowerLine d="M786,74 L845,74" energized={busALive} voltageLevel={busALevel} thick />
                 <Node x={786} y={74} color={busAColor} />
                 <Breaker x={860} y={74} label="CB-DCS-A" rating="100A" isOpen={!breakers[DualBreakerId.CB_DCS_A]} isEnergized={busALive} tripped={Boolean(faults.dcsShortCircuit)} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DCS_A)} onHover={() => setHoverTip({ name: 'CB-DCS-A — ACDB-A to DCS PSU-A Feeder (100A)', metrics: busALive ? '110V AC' : '0V', interlock: faults.dcsShortCircuit ? 'ANSI 50 LOCKOUT: DCS Branch Short' : undefined })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M875,74 L925,74" energized={loads.dcsPsuA} voltageLevel={busALevel} thick />
-                {showValues && loads.dcsPsuA && <text x="900" y="65" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{((loads.dcsKW / 0.92) / (loads.dcsPsuB ? 2 : 1)).toFixed(0)}kW</text>}
-                <FlowDots d="M786,74 L925,74" energized={loads.dcsPsuA} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                <PowerLine d="M875,74 L920,74" energized={loads.dcsPsuA} voltageLevel={busALevel} thick />
+                {showValues && loads.dcsPsuA && <text x="898" y="65" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{((loads.dcsKW / 0.92) / (loads.dcsPsuB ? 2 : 1)).toFixed(0)}kW</text>}
+                <FlowDots d="M786,74 L920,74" energized={loads.dcsPsuA} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
 
-                {/* Bridge hop arcs where CB-DCS-B crosses CB-DSTS-A (y=184) and CB-SINGLE (y=225) */}
-                <PowerLine d="M786,312 L814,312 L814,230 M814,220 A5,5 0 0 1 814,230 M814,220 L814,189 M814,179 A5,5 0 0 1 814,189 M814,179 L814,116 L845,116" energized={busBLive} voltageLevel={busBLevel} thick />
+                {/* Bridge hop arcs where CB-DCS-B crosses CB-DSTS-A (y=170) and CB-SINGLE (y=225) */}
+                <PowerLine d="M786,312 L814,312 L814,230 M814,220 A5,5 0 0 1 814,230 M814,220 L814,175 M814,165 A5,5 0 0 1 814,175 M814,165 L814,108 L845,108" energized={busBLive} voltageLevel={busBLevel} thick />
                 <Node x={786} y={312} color={busBColor} />
-                <Breaker x={860} y={116} label="CB-DCS-B" rating="100A" isOpen={!breakers[DualBreakerId.CB_DCS_B]} isEnergized={busBLive} tripped={Boolean(faults.dcsShortCircuit)} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DCS_B)} onHover={() => setHoverTip({ name: 'CB-DCS-B — ACDB-B to DCS PSU-B Feeder (100A)', metrics: busBLive ? '110V AC' : '0V', interlock: faults.dcsShortCircuit ? 'ANSI 50 LOCKOUT: DCS Branch Short' : undefined })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M875,116 L925,116" energized={loads.dcsPsuB} voltageLevel={busBLevel} thick />
-                {showValues && loads.dcsPsuB && <text x="900" y="107" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{((loads.dcsKW / 0.92) / (loads.dcsPsuA ? 2 : 1)).toFixed(0)}kW</text>}
-                <FlowDots d="M786,312 L814,312 L814,116 L925,116" energized={loads.dcsPsuB} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
+                <Breaker x={860} y={108} label="CB-DCS-B" rating="100A" isOpen={!breakers[DualBreakerId.CB_DCS_B]} isEnergized={busBLive} tripped={Boolean(faults.dcsShortCircuit)} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DCS_B)} onHover={() => setHoverTip({ name: 'CB-DCS-B — ACDB-B to DCS PSU-B Feeder (100A)', metrics: busBLive ? '110V AC' : '0V', interlock: faults.dcsShortCircuit ? 'ANSI 50 LOCKOUT: DCS Branch Short' : undefined })} onLeave={() => setHoverTip(null)} />
+                <PowerLine d="M875,108 L920,108" energized={loads.dcsPsuB} voltageLevel={busBLevel} thick />
+                {showValues && loads.dcsPsuB && <text x="898" y="99" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{((loads.dcsKW / 0.92) / (loads.dcsPsuA ? 2 : 1)).toFixed(0)}kW</text>}
+                <FlowDots d="M786,312 L814,312 L814,108 L920,108" energized={loads.dcsPsuB} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
 
-                <g transform="translate(925, 48)" onClick={() => onComponentClick('dcs')} onMouseEnter={() => setHoverTip({ name: 'DCS / SIS Cabinet (Dual-PSU 24V DC)', metrics: `${loads.dcs24VBus.toFixed(1)}V DC · ${loads.dcsKW.toFixed(0)} kW`, trace: `TRACE: ${loads.dcsPsuA ? 'ACDB-A (PSU-A)' : ''}${loads.dcsPsuA && loads.dcsPsuB ? ' + ' : ''}${loads.dcsPsuB ? 'ACDB-B (PSU-B)' : ''}${!loads.dcsDualLive ? 'NO ACTIVE SOURCE' : ''}` })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
-                    <rect width="215" height="92" rx="6" fill="#0f172a" stroke={loads.dcsDualLive ? '#22c55e' : '#ef4444'} strokeWidth="2" />
-                    <text x="107" y="16" textAnchor="middle" className="fill-white text-[10.5px] font-black group-hover:fill-cyan-300">DCS / SIS CABINET (24V)</text>
-                    <rect x="10" y="23" width="76" height="24" rx="3" fill={loads.dcsPsuA ? '#064e3b' : '#1e293b'} stroke={loads.dcsPsuA ? '#34d399' : '#475569'} />
-                    <text x="48" y="38.5" textAnchor="middle" className="fill-white text-[9px] font-bold">PSU-A {loads.dcsPsuA ? 'ON' : 'OFF'}</text>
-                    <rect x="10" y="55" width="76" height="24" rx="3" fill={loads.dcsPsuB ? '#064e3b' : '#1e293b'} stroke={loads.dcsPsuB ? '#34d399' : '#475569'} />
-                    <text x="48" y="70.5" textAnchor="middle" className="fill-white text-[9px] font-bold">PSU-B {loads.dcsPsuB ? 'ON' : 'OFF'}</text>
+                <g transform="translate(920, 55) scale(0.8)" onClick={() => onComponentClick('dcs')} onMouseEnter={() => setHoverTip({ name: 'DCS / SIS Cabinet (Dual-PSU 24V DC)', metrics: `${loads.dcs24VBus.toFixed(1)}V DC · ${loads.dcsKW.toFixed(0)} kW`, trace: `TRACE: ${loads.dcsPsuA ? 'ACDB-A (PSU-A)' : ''}${loads.dcsPsuA && loads.dcsPsuB ? ' + ' : ''}${loads.dcsPsuB ? 'ACDB-B (PSU-B)' : ''}${!loads.dcsDualLive ? 'NO ACTIVE SOURCE' : ''}` })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
+                    <rect width="192" height="84" rx="6" fill="#0f172a" stroke={loads.dcsDualLive ? '#22c55e' : '#ef4444'} strokeWidth="2" />
+                    <text x="96" y="15" textAnchor="middle" className="fill-white text-[10px] font-black group-hover:fill-cyan-300">DCS / SIS CABINET (24V)</text>
+                    <rect x="8" y="21" width="68" height="22" rx="3" fill={loads.dcsPsuA ? '#064e3b' : '#1e293b'} stroke={loads.dcsPsuA ? '#34d399' : '#475569'} />
+                    <text x="42" y="35.5" textAnchor="middle" className="fill-white text-[8.5px] font-bold">PSU-A {loads.dcsPsuA ? 'ON' : 'OFF'}</text>
+                    <rect x="8" y="51" width="68" height="22" rx="3" fill={loads.dcsPsuB ? '#064e3b' : '#1e293b'} stroke={loads.dcsPsuB ? '#34d399' : '#475569'} />
+                    <text x="42" y="65.5" textAnchor="middle" className="fill-white text-[8.5px] font-bold">PSU-B {loads.dcsPsuB ? 'ON' : 'OFF'}</text>
                     {/* Redundant OR-ing diodes */}
-                    <line x1="86" y1="35" x2="108" y2="46" stroke={loads.dcsPsuA ? '#a855f7' : '#475569'} strokeWidth="1.6" />
-                    <polygon points="94,35 94,43 101,40" fill={loads.dcsPsuA ? '#a855f7' : '#475569'} />
-                    <line x1="86" y1="67" x2="108" y2="56" stroke={loads.dcsPsuB ? '#a855f7' : '#475569'} strokeWidth="1.6" />
-                    <polygon points="94,59 94,67 101,62" fill={loads.dcsPsuB ? '#a855f7' : '#475569'} />
-                    <rect x="108" y="24" width="96" height="54" rx="3" fill="#020617" stroke={loads.dcsDualLive ? '#a855f7' : '#475569'} />
-                    <text x="156" y="43" textAnchor="middle" className="fill-purple-300 text-[11px] font-black">{loads.dcs24VBus.toFixed(1)}V DC</text>
-                    <text x="156" y="58" textAnchor="middle" className="fill-emerald-400 text-[9px] font-bold">{loads.dcsDualLive ? 'RUNNING' : 'DEAD'}</text>
-                    <text x="156" y="72" textAnchor="middle" className="fill-slate-200 text-[9px] font-mono font-bold">
+                    <line x1="76" y1="32" x2="96" y2="43" stroke={loads.dcsPsuA ? '#a855f7' : '#475569'} strokeWidth="1.6" />
+                    <polygon points="84,32 84,40 91,37" fill={loads.dcsPsuA ? '#a855f7' : '#475569'} />
+                    <line x1="76" y1="62" x2="96" y2="52" stroke={loads.dcsPsuB ? '#a855f7' : '#475569'} strokeWidth="1.6" />
+                    <polygon points="84,54 84,62 91,57" fill={loads.dcsPsuB ? '#a855f7' : '#475569'} />
+                    <rect x="96" y="22" width="88" height="50" rx="3" fill="#020617" stroke={loads.dcsDualLive ? '#a855f7' : '#475569'} />
+                    <text x="140" y="39" textAnchor="middle" className="fill-purple-300 text-[10.5px] font-black">{loads.dcs24VBus.toFixed(1)}V DC</text>
+                    <text x="140" y="53" textAnchor="middle" className="fill-emerald-400 text-[8.5px] font-bold">{loads.dcsDualLive ? 'RUNNING' : 'DEAD'}</text>
+                    <text x="140" y="66" textAnchor="middle" className="fill-slate-200 text-[8.5px] font-mono font-bold">
                         {showValues ? `${((loads.dcsPsuAAmps || 0) + (loads.dcsPsuBAmps || 0)).toFixed(0)}A` : `${loads.dcsKW.toFixed(0)} kW`}
                     </text>
                 </g>
 
-                {/* FEEDER 2: DSTS-1 (Pixel-exact connections: ACDB -> CB-DSTS -> DSTS-1 -> CB-FIELD -> FIELD) */}
-                <PowerLine d="M786,184 L828,184 L828,236 L845,236" energized={busALive} voltageLevel={busALevel} thick />
-                <Node x={786} y={184} color={busAColor} />
-                <Node x={828} y={184} color={busAColor} />
+                {/* FEEDER 2: DSTS-1 (20% reduced downstream boxes) */}
+                <PowerLine d="M786,170 L828,170 L828,244 L845,244" energized={busALive} voltageLevel={busALevel} thick />
+                <Node x={786} y={170} color={busAColor} />
+                <Node x={828} y={170} color={busAColor} />
 
-                {/* DSTS-1 Wrap-Around Maintenance Bypass (CB-DSTS-MBP) */}
-                <PowerLine d="M828,184 L935,184" energized={busALive} voltageLevel={busALevel} warning />
-                <Breaker x={950} y={184} label="DSTS-MBP" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_MBP]} isEnergized={busALive} locked={dsts.selectedSource !== 'A'} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_MBP)} onHover={() => setHoverTip({ name: 'DSTS-MBP — Downstream STS Maintenance Bypass (200A)', interlock: dsts.selectedSource !== 'A' ? 'ANSI 25 INTERLOCK: DSTS-1 must be on BUS A before closing' : undefined })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M965,184 L1004,184 L1004,264" energized={busALive && breakers[DualBreakerId.CB_DSTS_MBP]} voltageLevel={busALevel} warning thick />
-                <FlowDots d="M828,184 L1004,184 L1004,264" energized={busALive && breakers[DualBreakerId.CB_DSTS_MBP]} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
-                <Node x={1004} y={264} color={dstsOutColor} />
-                <Breaker x={860} y={236} label="CB-DSTS-A" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_A]} isEnergized={busALive} isHighlighted={highlightTarget === DualBreakerId.CB_DSTS_A} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_A)} onHover={() => setHoverTip({ name: 'CB-DSTS-A — ACDB-A to DSTS-1 Feed A (200A)', metrics: busALive ? '110V AC' : '0V' })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M875,236 L906,236" energized={dstsFeedALive} voltageLevel={busALevel} thick />
-                <FlowDots d="M786,184 L828,184 L828,236 L906,236" energized={dstsFeedALive && dsts.selectedSource === 'A' && dstsOutLive} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                {/* DSTS-1 Wrap-Around Maintenance Bypass (CB-DSTS-MBP at y=170) */}
+                <PowerLine d="M828,170 L935,170" energized={busALive} voltageLevel={busALevel} warning />
+                <Breaker x={950} y={170} label="DSTS-MBP" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_MBP]} isEnergized={busALive} locked={dsts.selectedSource !== 'A'} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_MBP)} onHover={() => setHoverTip({ name: 'DSTS-MBP — Downstream STS Maintenance Bypass (200A)', interlock: dsts.selectedSource !== 'A' ? 'ANSI 25 INTERLOCK: DSTS-1 must be on BUS A before closing' : undefined })} onLeave={() => setHoverTip(null)} />
+                <PowerLine d="M965,170 L990,170 L990,266" energized={busALive && breakers[DualBreakerId.CB_DSTS_MBP]} voltageLevel={busALevel} warning thick />
+                <FlowDots d="M828,170 L990,170 L990,266" energized={busALive && breakers[DualBreakerId.CB_DSTS_MBP]} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                <Node x={990} y={266} color={dstsOutColor} />
+                <Breaker x={860} y={244} label="CB-DSTS-A" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_A]} isEnergized={busALive} isHighlighted={highlightTarget === DualBreakerId.CB_DSTS_A} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_A)} onHover={() => setHoverTip({ name: 'CB-DSTS-A — ACDB-A to DSTS-1 Feed A (200A)', metrics: busALive ? '110V AC' : '0V' })} onLeave={() => setHoverTip(null)} />
+                <PowerLine d="M875,244 L906,244" energized={dstsFeedALive} voltageLevel={busALevel} thick />
+                <FlowDots d="M786,170 L828,170 L828,244 L906,244" energized={dstsFeedALive && dsts.selectedSource === 'A' && dstsOutLive} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
 
-                <PowerLine d="M786,348 L828,348 L828,292 L845,292" energized={busBLive} voltageLevel={busBLevel} thick />
+                <PowerLine d="M786,348 L828,348 L828,289 L845,289" energized={busBLive} voltageLevel={busBLevel} thick />
                 <Node x={786} y={348} color={busBColor} />
-                <Breaker x={860} y={292} label="CB-DSTS-B" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_B]} isEnergized={busBLive} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_B)} onHover={() => setHoverTip({ name: 'CB-DSTS-B — ACDB-B to DSTS-1 Feed B (200A)', metrics: busBLive ? '110V AC' : '0V' })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M875,292 L906,292" energized={dstsFeedBLive} voltageLevel={busBLevel} thick />
-                <FlowDots d="M786,348 L828,348 L828,292 L906,292" energized={dstsFeedBLive && dsts.selectedSource === 'B' && dstsOutLive} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
+                <Breaker x={860} y={289} label="CB-DSTS-B" rating="200A" isOpen={!breakers[DualBreakerId.CB_DSTS_B]} isEnergized={busBLive} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_DSTS_B)} onHover={() => setHoverTip({ name: 'CB-DSTS-B — ACDB-B to DSTS-1 Feed B (200A)', metrics: busBLive ? '110V AC' : '0V' })} onLeave={() => setHoverTip(null)} />
+                <PowerLine d="M875,289 L906,289" energized={dstsFeedBLive} voltageLevel={busBLevel} thick />
+                <FlowDots d="M786,348 L828,348 L828,289 L906,289" energized={dstsFeedBLive && dsts.selectedSource === 'B' && dstsOutLive} color={busBIsByp ? '#fbbf24' : '#4ade80'} />
 
-                {/* DSTS-1 (x=906..996, y=204..324) */}
-                <g transform="translate(906, 204)" onClick={() => onComponentClick('dsts')} onMouseEnter={() => setHoverTip({ name: 'DSTS-1 — Downstream Static Transfer Switch', metrics: `Active: BUS ${dsts.selectedSource} · ${dsts.outputVolts.toFixed(0)}V · ${dsts.outputAmps.toFixed(0)}A`, interlock: dsts.syncError > 5 ? `ANSI 25: ΔΦ ${dsts.syncError.toFixed(1)}° > 5° (Manual transfer blocked)` : undefined })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
-                    <rect width="90" height="120" rx="6" fill="#0f172a" stroke={dsts.faulted ? '#ef4444' : dstsOutLive ? (dstsOutIsByp ? '#f59e0b' : '#22d3ee') : '#475569'} strokeWidth="2.2" />
-                    <text x="45" y="14" textAnchor="middle" className="fill-cyan-300 text-[10.5px] font-black group-hover:text-white">DSTS-1</text>
-                    <text x="45" y="25" textAnchor="middle" className={`text-[7.5px] font-mono font-bold ${dsts.syncError > 5 ? 'fill-amber-300' : 'fill-slate-200'}`}>
+                {/* DSTS-1 (20% reduced via scale(0.8) at x=906, y=223) */}
+                <g transform="translate(906, 223) scale(0.8)" onClick={() => onComponentClick('dsts')} onMouseEnter={() => setHoverTip({ name: 'DSTS-1 — Downstream Static Transfer Switch', metrics: `Active: BUS ${dsts.selectedSource} · ${dsts.outputVolts.toFixed(0)}V · ${dsts.outputAmps.toFixed(0)}A`, interlock: dsts.syncError > 5 ? `ANSI 25: ΔΦ ${dsts.syncError.toFixed(1)}° > 5° (Manual transfer blocked)` : undefined })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
+                    <rect width="84" height="108" rx="6" fill="#0f172a" stroke={dsts.faulted ? '#ef4444' : dstsOutLive ? (dstsOutIsByp ? '#f59e0b' : '#22d3ee') : '#475569'} strokeWidth="2.2" />
+                    <text x="42" y="13" textAnchor="middle" className="fill-cyan-300 text-[10px] font-black group-hover:text-white">DSTS-1</text>
+                    <text x="42" y="23" textAnchor="middle" className={`text-[7.5px] font-mono font-bold ${dsts.syncError > 5 ? 'fill-amber-300' : 'fill-slate-200'}`}>
                         {dsts.syncError > 5 ? '18.5ms BBM' : '<4ms FAST'} · {dsts.syncError.toFixed(1)}°
                     </text>
 
-                    {/* Feed A SCR (y=32) */}
-                    <line x1="0" y1="32" x2="22" y2="32" stroke={dstsFeedALive ? busAColor : '#475569'} strokeWidth="2.2" />
-                    <polygon points="22,26 22,38 33,32" fill={dsts.selectedSource === 'A' && dstsOutLive ? busAColor : '#1e293b'} stroke={dstsFeedALive ? busAColor : '#475569'} strokeWidth="1.2" />
-                    {dsts.selectedSource === 'A' && dstsOutLive && <circle cx="26" cy="32" r="6" fill={busAColor} opacity="0.22" className="animate-ping" />}
-                    <line x1="33" y1="32" x2="56" y2="60" stroke={dsts.selectedSource === 'A' && dstsOutLive ? busAColor : '#475569'} strokeWidth="2" />
-                    <text x="9" y="46" className="fill-slate-200 text-[8.5px] font-bold">A</text>
+                    {/* Feed A SCR (y=26) */}
+                    <line x1="0" y1="26" x2="20" y2="26" stroke={dstsFeedALive ? busAColor : '#475569'} strokeWidth="2.2" />
+                    <polygon points="20,20 20,32 30,26" fill={dsts.selectedSource === 'A' && dstsOutLive ? busAColor : '#1e293b'} stroke={dstsFeedALive ? busAColor : '#475569'} strokeWidth="1.2" />
+                    {dsts.selectedSource === 'A' && dstsOutLive && <circle cx="24" cy="26" r="5.5" fill={busAColor} opacity="0.22" className="animate-ping" />}
+                    <line x1="30" y1="26" x2="52" y2="54" stroke={dsts.selectedSource === 'A' && dstsOutLive ? busAColor : '#475569'} strokeWidth="2" />
+                    <text x="8" y="40" className="fill-slate-200 text-[8.5px] font-bold">A</text>
 
-                    {/* Feed B SCR (y=88) */}
-                    <line x1="0" y1="88" x2="22" y2="88" stroke={dstsFeedBLive ? busBColor : '#475569'} strokeWidth="2.2" />
-                    <polygon points="22,82 22,94 33,88" fill={dsts.selectedSource === 'B' && dstsOutLive ? busBColor : '#1e293b'} stroke={dstsFeedBLive ? busBColor : '#475569'} strokeWidth="1.2" />
-                    {dsts.selectedSource === 'B' && dstsOutLive && <circle cx="26" cy="88" r="6" fill={busBColor} opacity="0.22" className="animate-ping" />}
-                    <line x1="33" y1="88" x2="56" y2="60" stroke={dsts.selectedSource === 'B' && dstsOutLive ? busBColor : '#475569'} strokeWidth="2" />
-                    <text x="9" y="80" className="fill-slate-200 text-[8.5px] font-bold">B</text>
+                    {/* Feed B SCR (y=82) */}
+                    <line x1="0" y1="82" x2="20" y2="82" stroke={dstsFeedBLive ? busBColor : '#475569'} strokeWidth="2.2" />
+                    <polygon points="20,76 20,88 30,82" fill={dsts.selectedSource === 'B' && dstsOutLive ? busBColor : '#1e293b'} stroke={dstsFeedBLive ? busBColor : '#475569'} strokeWidth="1.2" />
+                    {dsts.selectedSource === 'B' && dstsOutLive && <circle cx="24" cy="82" r="5.5" fill={busBColor} opacity="0.22" className="animate-ping" />}
+                    <line x1="30" y1="82" x2="52" y2="54" stroke={dsts.selectedSource === 'B' && dstsOutLive ? busBColor : '#475569'} strokeWidth="2" />
+                    <text x="8" y="75" className="fill-slate-200 text-[8.5px] font-bold">B</text>
 
-                    <circle cx="56" cy="60" r="3.2" fill={dstsOutColor} />
-                    <line x1="56" y1="60" x2="90" y2="60" stroke={dstsOutColor} strokeWidth="2.4" />
-                    <text x="45" y="105" textAnchor="middle" className={`text-[8px] font-black ${dsts.preferredSource !== dsts.selectedSource ? 'fill-amber-300' : 'fill-slate-300'}`}>
+                    <circle cx="52" cy="54" r="3" fill={dstsOutColor} />
+                    <line x1="52" y1="54" x2="84" y2="54" stroke={dstsOutColor} strokeWidth="2.4" />
+                    <text x="42" y="95" textAnchor="middle" className={`text-[7.5px] font-black ${dsts.preferredSource !== dsts.selectedSource ? 'fill-amber-300' : 'fill-slate-300'}`}>
                         PREF:{dsts.preferredSource} | ACT:{dsts.selectedSource}
                     </text>
-                    <text x="45" y="116" textAnchor="middle" className={`text-[8.5px] font-black ${dsts.faulted || (!(voltages.busA >= 99 && voltages.busA <= 121 && breakers[DualBreakerId.CB_DSTS_A]) && !(voltages.busB >= 99 && voltages.busB <= 121 && breakers[DualBreakerId.CB_DSTS_B])) ? 'fill-red-400 animate-pulse' : 'fill-emerald-300'}`}>
+                    <text x="42" y="105" textAnchor="middle" className={`text-[8px] font-black ${dsts.faulted || (!(voltages.busA >= 99 && voltages.busA <= 121 && breakers[DualBreakerId.CB_DSTS_A]) && !(voltages.busB >= 99 && voltages.busB <= 121 && breakers[DualBreakerId.CB_DSTS_B])) ? 'fill-red-400 animate-pulse' : 'fill-emerald-300'}`}>
                         {dsts.faulted ? 'FAULTED' : !(voltages.busA >= 99 && voltages.busA <= 121 && breakers[DualBreakerId.CB_DSTS_A]) && !(voltages.busB >= 99 && voltages.busB <= 121 && breakers[DualBreakerId.CB_DSTS_B]) ? 'BOTH OOT!' : dsts.preferredSource !== dsts.selectedSource && (dsts.retransferHoldTimer ?? 0) > 0 && (dsts.preferredSource === 'A' ? dstsFeedALive : dstsFeedBLive) ? `HOLD:${(dsts.retransferHoldTimer ?? 0).toFixed(1)}s` : `XFER:${dsts.transferCount}`}
                     </text>
                     {dsts.localMode && (
-                        <g transform="translate(75, 10)">
-                            <rect x="-12" y="-6" width="24" height="11" rx="2" fill="#92400e" stroke="#f59e0b" strokeWidth="0.9" />
-                            <text x="0" y="2" textAnchor="middle" className="fill-amber-200 text-[7.5px] font-black">LOC</text>
+                        <g transform="translate(70, 9)">
+                            <rect x="-11" y="-5.5" width="22" height="10" rx="2" fill="#92400e" stroke="#f59e0b" strokeWidth="0.9" />
+                            <text x="0" y="2" textAnchor="middle" className="fill-amber-200 text-[7px] font-black">LOC</text>
                         </g>
                     )}
                 </g>
 
-                {/* DSTS-1 -> CB-FIELD (x=1024) -> FIELD INSTRUMENTS (x=1048..1146) */}
-                <PowerLine d="M996,264 L1009,264" energized={dstsOutLive} voltageLevel={dstsOutLevel} thick />
-                {showValues && <text x="1002" y="252" textAnchor="middle" className="fill-cyan-300 text-[8.5px] font-mono font-bold">{dsts.outputAmps.toFixed(0)}A</text>}
-                <Breaker x={1024} y={264} label="CB-FLD" rating="150A" isOpen={!breakers[DualBreakerId.CB_FIELD]} isEnergized={dstsOutLive} tripped={Boolean(faults.fieldShortCircuit)} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_FIELD)} onHover={() => setHoverTip({ name: 'CB-FLD — Field Instruments Feeder Breaker (150A)', metrics: `${dsts.outputVolts.toFixed(0)}V · ${dsts.outputAmps.toFixed(0)}A`, interlock: faults.fieldShortCircuit ? 'ANSI 50 LOCKOUT: Field Branch Short' : undefined })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M1039,264 L1052,264" energized={loads.fieldLive} voltageLevel={dstsOutLevel} thick />
-                <FlowDots d="M996,264 L1052,264" energized={loads.fieldLive} color={dstsOutIsByp ? '#fbbf24' : '#4ade80'} />
+                {/* DSTS-1 -> CB-FIELD (x=1016) -> FIELD INSTRUMENTS (20% reduced) */}
+                <PowerLine d="M973,266 L1001,266" energized={dstsOutLive} voltageLevel={dstsOutLevel} thick />
+                {showValues && <text x="987" y="254" textAnchor="middle" className="fill-cyan-300 text-[8.5px] font-mono font-bold">{dsts.outputAmps.toFixed(0)}A</text>}
+                <Breaker x={1016} y={266} label="CB-FLD" rating="150A" isOpen={!breakers[DualBreakerId.CB_FIELD]} isEnergized={dstsOutLive} tripped={Boolean(faults.fieldShortCircuit)} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_FIELD)} onHover={() => setHoverTip({ name: 'CB-FLD — Field Instruments Feeder Breaker (150A)', metrics: `${dsts.outputVolts.toFixed(0)}V · ${dsts.outputAmps.toFixed(0)}A`, interlock: faults.fieldShortCircuit ? 'ANSI 50 LOCKOUT: Field Branch Short' : undefined })} onLeave={() => setHoverTip(null)} />
+                <PowerLine d="M1031,266 L1048,266" energized={loads.fieldLive} voltageLevel={dstsOutLevel} thick />
+                <FlowDots d="M973,266 L1048,266" energized={loads.fieldLive} color={dstsOutIsByp ? '#fbbf24' : '#4ade80'} />
 
-                <g transform="translate(1052, 218)" onClick={() => onComponentClick('field')} onMouseEnter={() => setHoverTip({ name: 'Field Instruments & Transmitters', metrics: `${loads.fieldKW.toFixed(0)} kW · ${loads.fieldLive ? 'ENERGIZED' : 'DEAD'}`, trace: breakers[DualBreakerId.CB_DSTS_MBP] ? 'TRACE: ACDB-A → DSTS-MBP → CB-FLD' : `TRACE: ACDB-${dsts.selectedSource} → DSTS-1 → CB-FLD` })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
-                    <rect width="98" height="92" rx="6" fill="#0f172a" stroke={loads.fieldLive ? dstsOutColor : '#ef4444'} strokeWidth="2" />
-                    <text x="49" y="16" textAnchor="middle" className="fill-white text-[10px] font-black group-hover:fill-cyan-300">FIELD INST.</text>
-                    <rect x="10" y="24" width="78" height="22" rx="3" fill="#020617" stroke="#1e293b" />
-                    <circle cx="20" cy="35" r="2.5" fill={loads.fieldLive ? dstsOutColor : '#475569'} />
-                    <circle cx="31" cy="35" r="2.5" fill={loads.fieldLive ? dstsOutColor : '#475569'} />
-                    <text x="58" y="38.5" textAnchor="middle" className="fill-slate-200 text-[8.5px] font-mono font-bold">TX/F&amp;G</text>
-                    <text x="49" y="64" textAnchor="middle" className={`text-[10.5px] font-black ${loads.fieldLive ? (dstsOutIsByp ? 'fill-amber-300' : 'fill-emerald-400') : 'fill-red-400'}`}>
+                <g transform="translate(1048, 232) scale(0.8)" onClick={() => onComponentClick('field')} onMouseEnter={() => setHoverTip({ name: 'Field Instruments & Transmitters', metrics: `${loads.fieldKW.toFixed(0)} kW · ${loads.fieldLive ? 'ENERGIZED' : 'DEAD'}`, trace: breakers[DualBreakerId.CB_DSTS_MBP] ? 'TRACE: ACDB-A → DSTS-MBP → CB-FLD' : `TRACE: ACDB-${dsts.selectedSource} → DSTS-1 → CB-FLD` })} onMouseLeave={() => setHoverTip(null)} className="cursor-pointer group">
+                    <rect width="90" height="84" rx="6" fill="#0f172a" stroke={loads.fieldLive ? dstsOutColor : '#ef4444'} strokeWidth="2" />
+                    <text x="45" y="15" textAnchor="middle" className="fill-white text-[9.5px] font-black group-hover:fill-cyan-300">FIELD INST.</text>
+                    <rect x="8" y="22" width="74" height="20" rx="3" fill="#020617" stroke="#1e293b" />
+                    <circle cx="18" cy="32" r="2.4" fill={loads.fieldLive ? dstsOutColor : '#475569'} />
+                    <circle cx="28" cy="32" r="2.4" fill={loads.fieldLive ? dstsOutColor : '#475569'} />
+                    <text x="54" y="35.5" textAnchor="middle" className="fill-slate-200 text-[8px] font-mono font-bold">TX/F&amp;G</text>
+                    <text x="45" y="59" textAnchor="middle" className={`text-[10px] font-black ${loads.fieldLive ? (dstsOutIsByp ? 'fill-amber-300' : 'fill-emerald-400') : 'fill-red-400'}`}>
                         {loads.fieldLive ? `${loads.fieldKW.toFixed(0)} kW` : 'DEAD'}
                     </text>
-                    <text x="49" y="80" textAnchor="middle" className="fill-cyan-300 text-[9px] font-mono font-bold">BUS {dsts.selectedSource}</text>
+                    <text x="45" y="73" textAnchor="middle" className="fill-cyan-300 text-[8.5px] font-mono font-bold">BUS {dsts.selectedSource}</text>
                 </g>
 
                 {/* FEEDER 3: SINGLE-CORD ESSENTIAL LOAD (ACDB-A ONLY) */}
                 <PowerLine d="M786,225 L802,225 L802,430 L885,430" energized={busALive} voltageLevel={busALevel} thick />
                 <Node x={786} y={225} color={busAColor} />
                 <Breaker x={900} y={430} label="CB-SINGLE" rating="63A" isOpen={!breakers[DualBreakerId.CB_SINGLE]} isEnergized={busALive} ansiColors={ansiColors} onClick={() => onBreakerToggle(DualBreakerId.CB_SINGLE)} onHover={() => setHoverTip({ name: 'CB-SINGLE — Single-Cord Essential Load Breaker (63A)', metrics: busALive ? '110V AC' : '0V' })} onLeave={() => setHoverTip(null)} />
-                <PowerLine d="M915,430 L965,430" energized={loads.singleCordLive} voltageLevel={busALevel} thick />
-                {showValues && loads.singleCordLive && <text x="940" y="420" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{loads.singleCordKW.toFixed(0)}kW</text>}
-                <FlowDots d="M786,225 L802,225 L802,430 L965,430" energized={loads.singleCordLive} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
+                <PowerLine d="M915,430 L960,430" energized={loads.singleCordLive} voltageLevel={busALevel} thick />
+                {showValues && loads.singleCordLive && <text x="938" y="420" textAnchor="middle" className="fill-emerald-300 text-[8.5px] font-mono font-bold">{loads.singleCordKW.toFixed(0)}kW</text>}
+                <FlowDots d="M786,225 L802,225 L802,430 L960,430" energized={loads.singleCordLive} color={busAIsByp ? '#fbbf24' : '#4ade80'} />
 
-                <g transform="translate(965, 396)" onMouseEnter={() => setHoverTip({ name: 'Single-Cord Essential Load (No DSTS)', metrics: `${loads.singleCordKW.toFixed(0)} kW`, trace: loads.singleCordLive ? 'TRACE: ACDB-A → CB-SINGLE (Single Point of Failure)' : 'LOST: ACDB-A Offline' })} onMouseLeave={() => setHoverTip(null)}>
-                    <rect width="180" height="68" rx="6" fill="#0f172a" stroke={loads.singleCordLive ? busAColor : '#ef4444'} strokeWidth="1.8" />
-                    <text x="90" y="18" textAnchor="middle" className="fill-white text-[10.5px] font-black">SINGLE-CORD LOAD</text>
-                    <text x="90" y="33" textAnchor="middle" className="fill-slate-300 text-[9px]">ACDB-A Only (No DSTS)</text>
-                    <text x="90" y="53" textAnchor="middle" className={`text-[10.5px] font-black ${loads.singleCordLive ? (busAIsByp ? 'fill-amber-300' : 'fill-emerald-400') : 'fill-red-400 animate-pulse'}`}>
+                <g transform="translate(960, 406) scale(0.8)" onMouseEnter={() => setHoverTip({ name: 'Single-Cord Essential Load (No DSTS)', metrics: `${loads.singleCordKW.toFixed(0)} kW`, trace: loads.singleCordLive ? 'TRACE: ACDB-A → CB-SINGLE (Single Point of Failure)' : 'LOST: ACDB-A Offline' })} onMouseLeave={() => setHoverTip(null)}>
+                    <rect width="164" height="60" rx="6" fill="#0f172a" stroke={loads.singleCordLive ? busAColor : '#ef4444'} strokeWidth="1.8" />
+                    <text x="82" y="16" textAnchor="middle" className="fill-white text-[10px] font-black">SINGLE-CORD LOAD</text>
+                    <text x="82" y="30" textAnchor="middle" className="fill-slate-300 text-[8.5px]">ACDB-A Only (No DSTS)</text>
+                    <text x="82" y="48" textAnchor="middle" className={`text-[10px] font-black ${loads.singleCordLive ? (busAIsByp ? 'fill-amber-300' : 'fill-emerald-400') : 'fill-red-400 animate-pulse'}`}>
                         {loads.singleCordLive ? `ONLINE (${loads.singleCordKW.toFixed(0)} kW)` : 'LOST ON BUS-A FAIL'}
                     </text>
                 </g>
 
                 {/* Legend Bar */}
-                <text x="580" y="534" textAnchor="middle" className="fill-slate-300 text-[9.5px] font-mono font-bold">
+                <text x="580" y="518" textAnchor="middle" className="fill-slate-300 text-[9.5px] font-mono font-bold">
                     415VAC IN (CYAN) | BYPASS (AMBER) | 225VDC (GOLD) | 110VAC OUT (GREEN) | 24VDC DCS (PURPLE)
                 </text>
             </svg>

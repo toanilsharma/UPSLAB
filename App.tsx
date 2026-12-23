@@ -70,9 +70,11 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
     const logContainerRef = useRef<HTMLDivElement>(null);
 
     const addLog = (message: string, type: LogEntry['type'] = 'INFO') => {
+        const now = new Date();
+        const ms = String(now.getMilliseconds()).padStart(3, '0');
         const entry: LogEntry = {
             id: Math.random().toString(36).substr(2, 9),
-            timestamp: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            timestamp: `${now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}.${ms}`,
             message,
             type
         };
@@ -453,10 +455,10 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                     </h1>
                                 </div>
                                 {onSwitchMode && (
-                                    <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
-                                        <span className="px-1.5 py-0.5 rounded bg-cyan-600 text-white">SINGLE</span>
-                                        <button onClick={() => onSwitchMode('PARALLEL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">PARALLEL</button>
-                                        <button onClick={() => onSwitchMode('DUAL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">2N DUAL</button>
+                                    <div className="flex items-center gap-0.5 bg-slate-950 border-2 border-cyan-400/70 rounded-md p-0.5 text-[10px] font-black shadow-[0_0_12px_rgba(34,211,238,0.25)]">
+                                        <span className="px-2 py-0.5 rounded bg-cyan-400 text-slate-950 shadow-sm tracking-wide">SINGLE</span>
+                                        <button onClick={() => onSwitchMode('PARALLEL')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-purple-600/60 transition-colors">PARALLEL</button>
+                                        <button onClick={() => onSwitchMode('DUAL')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-emerald-600/60 transition-colors">2N DUAL</button>
                                     </div>
                                 )}
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
@@ -962,8 +964,12 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                                     <LHSGridControls
                                         mainsV={state.controls?.mainsSetpointV ?? 415}
                                         bypassV={state.controls?.bypassSetpointV ?? 415}
+                                        freqHz={state.controls?.freqSetpointHz ?? 50.0}
+                                        bypassFreqHz={state.controls?.bypassFreqHz ?? 50.0}
                                         onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), mainsSetpointV: v } }))}
                                         onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), bypassSetpointV: v } }))}
+                                        onChangeFreq={(f) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), freqSetpointHz: f } }))}
+                                        onChangeBypassFreq={(f) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false, ecoMode: false }), bypassFreqHz: f } }))}
                                     />
                                     </>
                                 }
@@ -986,8 +992,8 @@ const App: React.FC<AppProps> = ({ onReturnToMenu, onSwitchMode }) => {
                             />
                         </div>
 
-                        {/* BOTTOM PANEL: METRICS & WAVES (Uniform compact h-36 dock) */}
-                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-36'}`}>
+                        {/* BOTTOM PANEL: METRICS & WAVES (Compact h-32 dock) */}
+                        <div className={`flex-none flex flex-col border-t border-slate-800 bg-slate-900 transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-32'}`}>
                             {bottomCollapsed ? (
                                 <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
                                     <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">

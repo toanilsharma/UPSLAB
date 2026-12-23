@@ -41,7 +41,8 @@ function processModule(
     loadAmps: number,
     isLoadNonLinear: boolean,
     now: number,
-    dcSource: 'RECT' | 'BATTERY' | 'NONE'
+    dcSource: 'RECT' | 'BATTERY' | 'NONE',
+    batteryFault: boolean = false
 ): UPSModuleState {
     const module = JSON.parse(JSON.stringify(moduleState)) as UPSModuleState;
 
@@ -56,7 +57,7 @@ function processModule(
     if (module.rectifier.status === ComponentStatus.FAULT) {
         module.rectifier.voltageOut = 0;
         module.rectifier.startTimer = undefined;
-    } else if (breakers.mainInput && utilityInput > 400) {
+    } else if (breakers.mainInput && utilityInput >= 352.75 && utilityInput <= 477.25) {
         if (module.rectifier.status === ComponentStatus.STARTING) {
             // Strict 10-second reverse timer
             if (module.rectifier.startTimer === undefined || module.rectifier.startTimer === 0) {
@@ -75,7 +76,8 @@ function processModule(
                 module.rectifier.startTimer = 0;
             }
         } else if (module.rectifier.status === ComponentStatus.NORMAL) {
-            const targetVoltage = module.rectifier.boostCharge ? 235 : 225;
+            const tempCompFloat = Math.min(232, Math.max(218, 225 - (module.battery.temp - 25) * 0.32));
+            const targetVoltage = module.rectifier.boostCharge ? 235 : tempCompFloat;
             module.rectifier.voltageOut = targetVoltage + (Math.sin(now / 2000) * 0.2);
             module.rectifier.startTimer = 0;
             module.rectifier.prechargePct = 100;
@@ -116,8 +118,8 @@ function processModule(
 
         const battOpenCircuitV = 180 + ((module.battery.chargeLevel / 100) * (212 - 180) * battCurveFactor);
 
-        // Update Internal Resistance
-        module.battery.ri = calculateInternalResistance(module.battery.chargeLevel, module.battery.temp);
+        // Update Internal Resistance (10x impedance spike on battery string fault)
+        module.battery.ri = calculateInternalResistance(module.battery.chargeLevel, module.battery.temp) * (batteryFault ? 10 : 1);
 
         // Terminal Voltage = OCV - (I * Ri)
         // currents.battery is positive for charge, negative for discharge
@@ -127,9 +129,9 @@ function processModule(
         if (dcSource === 'RECT') {
             // CHARGING LOGIC
             if (module.battery.chargeLevel < 100) {
-                // Bulk Charge vs Float Charge
+                // Bulk Charge vs Float Charge with Battery Charge Current Limiter (BCL: 20A max)
                 const voltageDiff = Math.max(0, busV - battOpenCircuitV);
-                module.battery.current = voltageDiff * 0.5; // Internal Resistance simulation
+                module.battery.current = Math.min(20, voltageDiff * 0.5);
 
                 // Load the DC bus slightly
                 busV -= module.battery.current * 0.05;
@@ -157,12 +159,18 @@ function processModule(
 
     module.dcBusVoltage = busV;
 
+    // ANSI 59 DC Overvoltage Protection (>255V DC)
+    if (module.dcBusVoltage > 255) {
+        module.rectifier.status = ComponentStatus.FAULT;
+        module.rectifier.voltageOut = 0;
+    }
+
     // --- 3. INVERTER PHYSICS ---
     if (module.inverter.status === ComponentStatus.FAULT) {
         module.inverter.voltageOut = 0;
         module.inverter.startTimer = undefined;
-    } else if (module.dcBusVoltage > 155 && module.inverter.status !== ComponentStatus.OFF) {
-        // Inverter needs >155V DC to modulate AC (220V system)
+    } else if (module.dcBusVoltage > 185 && module.inverter.status !== ComponentStatus.OFF) {
+        // Inverter needs >185V DC (~1.75V/cell LVD) to modulate AC (220V system)
         if (module.inverter.status === ComponentStatus.STARTING) {
             // Strict 10-second reverse timer
             if (module.inverter.startTimer === undefined || module.inverter.startTimer === 0) {
@@ -223,7 +231,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     s.alarms = [];
 
     const utilityInput = s.voltages.utilityInput;
-    const utilityLive = utilityInput >= 352.75 && utilityInput <= 477.25; // IEC 62040-3 ±15% VFI window // 400V system
+    const rectFreqOK = s.frequencies.utility >= 47.5 && s.frequencies.utility <= 52.5;
+    const utilityLive = utilityInput >= 352.75 && utilityInput <= 477.25 && rectFreqOK; // IEC 62040-3 ±15% V & ±5% Freq
 
     // --- CONTINUOUS SAFETY PROTECTION (Section 5.4) ---
     // Rule: Never allow mixed INVERTER and BYPASS sources on the common load bus.
@@ -289,24 +298,30 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     // Genset / Utility / Bypass grid micro-wander
     const mainsBase = s.controls?.mainsSetpointV ?? 415;
     const bypassBase = s.controls?.bypassSetpointV ?? 415;
+    const mainsFreqBase = s.controls?.freqSetpointHz ?? 50.0;
+    const bypassFreqBase = s.controls?.bypassFreqHz ?? 50.0;
 
     if (s.faults.mainsFailure || mainsBase <= 10) {
         s.voltages.utilityInput = 0;
         s.frequencies.utility = 0;
     } else if (s.controls?.gensetMode) {
-        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04;
+        s.frequencies.utility = mainsFreqBase + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04;
         s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 1400) * 4);
     } else {
-        s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
+        s.frequencies.utility = mainsFreqBase + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
         s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 3100) * 0.8);
     }
 
     if (s.faults.bypassFailure || bypassBase <= 10) {
         s.voltages.bypassInput = 0;
+        s.frequencies.bypass = 0;
     } else {
         s.voltages.bypassInput = s.controls?.gensetMode
             ? Math.max(0, bypassBase + Math.sin(now / 1400) * 4)
             : Math.max(0, bypassBase + Math.sin(now / 3100) * 0.8);
+        s.frequencies.bypass = s.controls?.gensetMode
+            ? bypassFreqBase + Math.sin(now / 1800) * 0.35
+            : bypassFreqBase + Math.sin(now / 4200) * 0.02;
     }
 
     // Correct 3-phase current formula: I = P / (sqrt(3) * V * PF)
@@ -316,24 +331,27 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
     s.currents.load1 = s.breakers[ParallelBreakerId.Load1] && s.voltages.loadBus > 50 ? (load1kW * 1000) / (1.732 * s.voltages.loadBus * sysPF) : 0;
     s.currents.load2 = s.breakers[ParallelBreakerId.Load2] && s.voltages.loadBus > 50 ? (load2kW * 1000) / (1.732 * s.voltages.loadBus * sysPF) : 0;
 
-    // --- PHASE & SYNC PHYSICS (Phase 3) ---
+    // --- PHASE & SYNC PHYSICS (Phase 3 + Crystal Oscillator Fallback) ---
     const dt = 0.2; // 200ms
     const VISUAL_ROTATION_DEG = 18;
     const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
-    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((s.frequencies.utility - 50.0) * 360 * dt));
+    const bypFreqRef = (s.frequencies.bypass ?? 50.0) > 1 ? (s.frequencies.bypass ?? 50.0) : 50.0;
+    const bypassFreqInWindow = bypFreqRef >= 49.5 && bypFreqRef <= 50.5;
+    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((bypFreqRef - 50.0) * 360 * dt));
 
-    // Update system load phase (tracks utility with realistic PLL micro-jitter unless syncDrift fault is active)
+    // Update system load phase (tracks bypass if in ±1% freq & ±10% V window; else internal 50.00Hz crystal)
     if (s.faults.syncDrift) {
         s.frequencies.load = 50.0 + Math.sin(now / 3000) * 2.5;
         s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
-    } else if (s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5) {
-        s.frequencies.load += (s.frequencies.utility - s.frequencies.load) * 0.35 + (Math.random() - 0.5) * 0.012;
+    } else if (s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5 && bypassFreqInWindow) {
+        s.frequencies.load += (bypFreqRef - s.frequencies.load) * 0.35 + (Math.random() - 0.5) * 0.012;
         const pllJitter = s.controls?.gensetMode
             ? Math.sin(now / 900) * 1.1 + (Math.random() - 0.5) * 0.4
             : Math.sin(now / 1100) * 0.35 + (Math.random() - 0.5) * 0.25;
         s.voltages.loadPhase = normalizeDeg(s.voltages.bypassPhase + pllJitter);
     } else {
-        s.frequencies.load = 50.0 + Math.sin(now / 5000) * 0.05;
+        // Internal Quartz Crystal Oscillator (50.00 Hz ± 0.01 Hz)
+        s.frequencies.load += (50.0 - s.frequencies.load) * 0.6 + (Math.random() - 0.5) * 0.004;
         s.voltages.loadPhase = normalizeDeg(s.voltages.loadPhase + VISUAL_ROTATION_DEG + ((s.frequencies.load - 50.0) * 360 * dt));
     }
 
@@ -371,7 +389,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         m1Active ? (totalLoadAmps / (m1Active && m2Active ? 2 : 1)) : 0,
         isLoadNonLinear,
         now,
-        'NONE'
+        'NONE',
+        Boolean(s.faults.batteryFault)
     );
 
     // --- 3. MODULE 2 PROCESSING ---
@@ -387,7 +406,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         m2Active ? (totalLoadAmps / (m1Active && m2Active ? 2 : 1)) : 0,
         isLoadNonLinear,
         now,
-        'NONE'
+        'NONE',
+        Boolean(s.faults.batteryFault)
     );
 
     // Apply Battery Fault, DC Capacitor Ripple, and DC Bus Short Circuit
@@ -398,9 +418,11 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         s.modules.module2.battery.current = 0;
     }
     if (s.faults.dcLinkCapacitorFailure) {
-        const ripple100Hz = Math.sin((now / 1000) * 2 * Math.PI * 100) * 50;
-        if (s.modules.module1.dcBusVoltage > 0) s.modules.module1.dcBusVoltage = Math.max(0, s.modules.module1.dcBusVoltage + ripple100Hz);
-        if (s.modules.module2.dcBusVoltage > 0) s.modules.module2.dcBusVoltage = Math.max(0, s.modules.module2.dcBusVoltage + ripple100Hz);
+        const m1Amp = s.breakers[ParallelBreakerId.QF1_1] && !s.faults.batteryFault ? 8 : 50;
+        const m2Amp = s.breakers[ParallelBreakerId.QF1_2] && !s.faults.batteryFault ? 8 : 50;
+        const wave = Math.sin((now / 1000) * 2 * Math.PI * 100);
+        if (s.modules.module1.dcBusVoltage > 0) s.modules.module1.dcBusVoltage = Math.max(0, s.modules.module1.dcBusVoltage + wave * m1Amp);
+        if (s.modules.module2.dcBusVoltage > 0) s.modules.module2.dcBusVoltage = Math.max(0, s.modules.module2.dcBusVoltage + wave * m2Amp);
     }
     if (s.faults.dcBusShortCircuit) {
         s.breakers[ParallelBreakerId.Q1_1] = false;
@@ -440,8 +462,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
                     module.staticSwitch.mode = 'BYPASS';
                 }
             }
-            // Battery depletion auto-transfer
-            if (module.battery.chargeLevel < 15 && bypassAvailable && !s.breakers[ParallelBreakerId.Q1_1] && !s.breakers[ParallelBreakerId.Q1_2]) {
+            // Battery depletion auto-transfer (when utility is failed/out-of-tolerance or Q1 open)
+            if (module.battery.chargeLevel < 15 && bypassAvailable && !utilityLive) {
                 if (!loadBusEnergized) {
                     module.staticSwitch.mode = 'BYPASS';
                 }
@@ -454,8 +476,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         }
     };
 
-    const bypass1Available = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5 && s.breakers[ParallelBreakerId.Q2_1];
-    const bypass2Available = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5 && s.breakers[ParallelBreakerId.Q2_2];
+    const bypass1Available = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5 && bypassFreqInWindow && s.breakers[ParallelBreakerId.Q2_1];
+    const bypass2Available = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5 && bypassFreqInWindow && s.breakers[ParallelBreakerId.Q2_2];
 
     processStaticSwitch(s.modules.module1, bypass1Available);
     processStaticSwitch(s.modules.module2, bypass2Available);
@@ -497,14 +519,16 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
         if (activeCount > 0) {
             s.voltages.loadBus = 110;
 
-            // AUTOMATIC LOAD BALANCING WITH REDUNDANCY
-            const ampsPerModule = totalLoadAmps / activeCount;
+            // AUTOMATIC LOAD BALANCING WITH P/Q DROOP (±1.5% realistic active sharing tolerance)
+            const droopSkew = activeCount === 2 ? 0.015 : 0;
+            const m1ShareAmps = activeCount === 2 ? (totalLoadAmps / 2) * (1 + droopSkew) : totalLoadAmps;
+            const m2ShareAmps = activeCount === 2 ? (totalLoadAmps / 2) * (1 - droopSkew) : totalLoadAmps;
 
             // Module 1 Load Assignment with Efficiency Curve (100kW @ 110V 3-phase PF 0.9 = 583.2A rated)
             const MODULE_RATED_AMPS = 583.2;
             if (sources.includes('M1')) {
-                s.modules.module1.inverter.loadPct = Math.min(100, (ampsPerModule / MODULE_RATED_AMPS) * 100);
-                s.modules.module1.rectifier.loadPct = (ampsPerModule / MODULE_RATED_AMPS) * 100;
+                s.modules.module1.inverter.loadPct = (m1ShareAmps / MODULE_RATED_AMPS) * 100;
+                s.modules.module1.rectifier.loadPct = (m1ShareAmps / MODULE_RATED_AMPS) * 100;
 
                 // Inverter Efficiency Curve
                 const loadFactor = s.modules.module1.inverter.loadPct / 100;
@@ -512,7 +536,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
                 // Battery discharge if on battery (Peukert's Law + Ri sag)
                 if (s.modules.module1.rectifier.status !== ComponentStatus.NORMAL && s.modules.module1.battery.chargeLevel > 0) {
-                    const powerRequired = (ampsPerModule * 110 * Math.sqrt(3) * (s.modules.module1.inverter.pf || 0.92)) / s.modules.module1.inverter.efficiency;
+                    const powerRequired = (m1ShareAmps * 110 * Math.sqrt(3) * (s.modules.module1.inverter.pf || 0.92)) / s.modules.module1.inverter.efficiency;
                     const dcAmps = s.modules.module1.dcBusVoltage > 10 ? powerRequired / s.modules.module1.dcBusVoltage : 0;
                     const effCap = calcPeukertCapacity(100, 1.15, dcAmps) * (1 + 0.006 * (s.modules.module1.battery.temp - 25)) * (s.modules.module1.battery.soh / 100);
                     s.modules.module1.battery.current = -dcAmps;
@@ -533,8 +557,8 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
             // Module 2 Load Assignment with Efficiency Curve
             if (sources.includes('M2')) {
-                s.modules.module2.inverter.loadPct = Math.min(100, (ampsPerModule / MODULE_RATED_AMPS) * 100);
-                s.modules.module2.rectifier.loadPct = (ampsPerModule / MODULE_RATED_AMPS) * 100;
+                s.modules.module2.inverter.loadPct = (m2ShareAmps / MODULE_RATED_AMPS) * 100;
+                s.modules.module2.rectifier.loadPct = (m2ShareAmps / MODULE_RATED_AMPS) * 100;
 
                 // Inverter Efficiency Curve
                 const loadFactor = s.modules.module2.inverter.loadPct / 100;
@@ -542,7 +566,7 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
                 // Battery discharge if on battery (Peukert's Law + Ri sag)
                 if (s.modules.module2.rectifier.status !== ComponentStatus.NORMAL && s.modules.module2.battery.chargeLevel > 0) {
-                    const powerRequired = (ampsPerModule * 110 * Math.sqrt(3) * (s.modules.module2.inverter.pf || 0.92)) / s.modules.module2.inverter.efficiency;
+                    const powerRequired = (m2ShareAmps * 110 * Math.sqrt(3) * (s.modules.module2.inverter.pf || 0.92)) / s.modules.module2.inverter.efficiency;
                     const dcAmps = s.modules.module2.dcBusVoltage > 10 ? powerRequired / s.modules.module2.dcBusVoltage : 0;
                     const effCap = calcPeukertCapacity(100, 1.15, dcAmps) * (1 + 0.006 * (s.modules.module2.battery.temp - 25)) * (s.modules.module2.battery.soh / 100);
                     s.modules.module2.battery.current = -dcAmps;
@@ -628,13 +652,18 @@ export const calculateParallelPowerFlow = (prevState: ParallelSimulationState): 
 
     // Utility power alarms
     if (!utilityLive) {
-        if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && s.voltages.utilityInput < 353) {
+        if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && !rectFreqOK) {
+            s.alarms.push(`AC INPUT FREQ OUT OF RANGE (${s.frequencies.utility.toFixed(1)}Hz, 47.5-52.5Hz)`);
+        } else if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && s.voltages.utilityInput < 353) {
             s.alarms.push(`AC INPUT UNDERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V < 353V)`);
         } else if (!s.faults.mainsFailure && s.voltages.utilityInput > 477) {
             s.alarms.push(`AC INPUT OVERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V > 477V)`);
         } else {
             s.alarms.push('UTILITY FAILURE');
         }
+    }
+    if (!bypassFreqInWindow && s.voltages.bypassInput > 50 && !s.faults.bypassFailure) {
+        s.alarms.push(`PLL UNLOCKED: CRYSTAL 50.0Hz (BYP ${bypFreqRef.toFixed(1)}Hz OOT)`);
     }
     if ((s.voltages.bypassInput < 373.5 || s.voltages.bypassInput > 456.5) && !s.faults.bypassFailure && s.voltages.bypassInput > 50) {
         s.alarms.push(`BYPASS OUT OF TOLERANCE (${s.voltages.bypassInput.toFixed(0)}V, ±10% LIMIT)`);

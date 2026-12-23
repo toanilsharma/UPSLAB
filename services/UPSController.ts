@@ -30,12 +30,15 @@ export class UPSController {
         const comps = nextState.components;
         const voltages = nextState.voltages;
 
-        // --- ELECTRICAL STATUS FLAGS (IEC 62040-3 ±15% Rectifier, ±10% Bypass) ---
+        // --- ELECTRICAL STATUS FLAGS (IEC 62040-3 ±15% V / ±5% Freq Rectifier, ±10% V / ±1% Freq Bypass) ---
         const RECT_ON = comps.rectifier.status === ComponentStatus.NORMAL;
-        const MAINS_OK = RECT_ON
+        const rectVoltOK = RECT_ON
             ? (voltages.utilityInput >= 352.75 && voltages.utilityInput <= 477.25)
             : (voltages.utilityInput >= 365 && voltages.utilityInput <= 465);
-        const BYPASS_OK = voltages.bypassInput >= 373.5 && voltages.bypassInput <= 456.5 && b.Q2;
+        const rectFreqOK = nextState.frequencies.utility >= 47.5 && nextState.frequencies.utility <= 52.5;
+        const MAINS_OK = rectVoltOK && rectFreqOK;
+        const bypHz = nextState.frequencies.bypass ?? nextState.frequencies.utility;
+        const BYPASS_OK = voltages.bypassInput >= 373.5 && voltages.bypassInput <= 456.5 && bypHz >= 49.5 && bypHz <= 50.5 && b.Q2;
         const DC_OK = voltages.dcBus > 155; // 220V DC system
         const BATTERY_SOC = nextState.battery.chargeLevel;
         const INV_ON = comps.inverter.status === ComponentStatus.NORMAL;

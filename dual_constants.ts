@@ -121,7 +121,7 @@ export const INITIAL_DUAL_STATE: DualSimulationState = {
 export const PROC_DUAL_DSTS_TRANSFER: DualProcedure = {
     id: 'dual_dsts_transfer',
     name: 'SOP-01: DSTS-1 Transfer (Bus A → B)',
-    description: 'Transfer Field Instruments via Downstream Static Switch from ACDB-A to ACDB-B with zero interruption.',
+    description: 'Transfer Field Inst. Bus A → Bus B (0 ms).',
     initialState: {},
     steps: [
         {
@@ -143,8 +143,8 @@ export const PROC_DUAL_DSTS_TRANSFER: DualProcedure = {
 
 export const PROC_DUAL_TRAIN_A_MAINT: DualProcedure = {
     id: 'dual_train_a_maint',
-    name: 'SOP-02: UPS-A Maintenance Isolation',
-    description: 'Transfer UPS-A to Maintenance Bypass while DCS & Field Instruments remain protected on Train B.',
+    name: 'SOP-02: UPS-A Maint. Isolation',
+    description: 'Isolate UPS-A to Bypass; Train B protects load.',
     initialState: {},
     steps: [
         {
@@ -174,7 +174,7 @@ export const PROC_DUAL_TRAIN_A_MAINT: DualProcedure = {
 export const PROC_DUAL_BUS_A_FAULT: DualProcedure = {
     id: 'dual_bus_a_fault',
     name: 'SOP-03: ACDB-A Bus Fault Drill',
-    description: 'Observe DCS Dual-PSU and DSTS-1 automatic failover when ACDB-A fails.',
+    description: 'Test DCS Dual-PSU & DSTS-1 failover on Bus A fault.',
     initialState: {
         faults: {
             ...INITIAL_DUAL_STATE.faults,
@@ -200,7 +200,7 @@ export const PROC_DUAL_BUS_A_FAULT: DualProcedure = {
 export const PROC_DUAL_MAINS_FAIL: DualProcedure = {
     id: 'dual_mains_fail',
     name: 'SOP-04: Dual Mains Blackout Drill',
-    description: 'Verify 2N battery ride-through across both Train A and Train B when Utility-A & Utility-B fail.',
+    description: 'Verify 2N battery ride-through on total blackout.',
     initialState: {
         faults: {
             ...INITIAL_DUAL_STATE.faults,
@@ -214,6 +214,155 @@ export const PROC_DUAL_MAINS_FAIL: DualProcedure = {
             description: 'Confirm both Train A and Train B inverters remain online on Battery-A & Battery-B.',
             validationFn: (s) => s.trains.trainA.battery.current < -1 && s.trains.trainB.battery.current < -1 && s.loads.dcsDualLive && s.loads.fieldLive,
             hint: 'Observe both battery strings discharging cleanly to support DCS and Field Instruments.',
+        },
+    ],
+};
+
+export const PROC_DUAL_TRAIN_A_RESTORE: DualProcedure = {
+    id: 'dual_train_a_restore',
+    name: 'SOP-05: UPS-A Restoration (Single)',
+    description: 'Restore UPS-A from Maint. Bypass to 2N Online.',
+    initialState: {
+        breakers: {
+            ...INITIAL_DUAL_STATE.breakers,
+            [DualBreakerId.Q1_A]: false,
+            [DualBreakerId.Q3_A]: true,
+            [DualBreakerId.Q4_A]: false,
+            [DualBreakerId.QF1_A]: false,
+        },
+        trains: {
+            ...INITIAL_DUAL_STATE.trains,
+            trainA: {
+                ...INITIAL_DUAL_STATE.trains.trainA,
+                rectifier: { ...INITIAL_DUAL_STATE.trains.trainA.rectifier, status: ComponentStatus.OFF, voltageOut: 0 },
+                inverter: { ...INITIAL_DUAL_STATE.trains.trainA.inverter, status: ComponentStatus.OFF, voltageOut: 0 },
+                staticSwitch: { ...INITIAL_DUAL_STATE.trains.trainA.staticSwitch, mode: 'BYPASS', forceBypass: true },
+                dcBusVoltage: 0,
+            },
+        },
+    },
+    steps: [
+        {
+            id: 1,
+            description: 'Close Q1-A and START Rectifier-A until DC Bus-A reaches >=200V.',
+            expectedAction: { type: 'BREAKER', target: DualBreakerId.Q1_A, value: true },
+            validationFn: (s) => s.breakers[DualBreakerId.Q1_A] && s.trains.trainA.rectifier.status === ComponentStatus.NORMAL && s.trains.trainA.dcBusVoltage >= 200,
+            hint: 'Close Q1-A, then click RECT-A and press START (or wait in AUTO).',
+        },
+        {
+            id: 2,
+            description: 'Close Battery Breaker QF1-A and START Inverter-A until 110V AC NORMAL.',
+            expectedAction: { type: 'BREAKER', target: DualBreakerId.QF1_A, value: true },
+            validationFn: (s) => s.breakers[DualBreakerId.QF1_A] && s.trains.trainA.inverter.status === ComponentStatus.NORMAL,
+            hint: 'Close QF1-A, then click INV-A and press START.',
+        },
+        {
+            id: 3,
+            description: 'Close Output Breaker Q4-A (Make-Before-Break) while synced (<5°).',
+            expectedAction: { type: 'BREAKER', target: DualBreakerId.Q4_A, value: true },
+            validationFn: (s) => s.breakers[DualBreakerId.Q4_A],
+            hint: 'Click Q4-A to parallel UPS-A output with Maintenance Bypass.',
+        },
+        {
+            id: 4,
+            description: 'Open Q3-A and transfer STS-A to INVERTER to restore full 2N Online redundancy.',
+            expectedAction: { type: 'BREAKER', target: DualBreakerId.Q3_A, value: false },
+            validationFn: (s) => !s.breakers[DualBreakerId.Q3_A] && s.trains.trainA.staticSwitch.mode === 'INVERTER' && s.redundancy2NOK,
+            hint: 'Open Q3-A, then click STS-A and select INVERTER.',
+        },
+    ],
+};
+
+export const PROC_DUAL_BOTH_ISOLATE: DualProcedure = {
+    id: 'dual_both_isolate',
+    name: 'SOP-06: Both Modules Isolation',
+    description: 'Transfer & isolate both UPS-A & UPS-B to Bypass.',
+    initialState: {},
+    steps: [
+        {
+            id: 1,
+            description: 'Command both STS-A and STS-B to FORCE BYPASS.',
+            validationFn: (s) => s.trains.trainA.staticSwitch.mode === 'BYPASS' && s.trains.trainB.staticSwitch.mode === 'BYPASS',
+            hint: 'Click STS-A → FORCE BYP, then STS-B → FORCE BYP.',
+        },
+        {
+            id: 2,
+            description: 'Close both Maintenance Bypass breakers Q3-A and Q3-B.',
+            validationFn: (s) => s.breakers[DualBreakerId.Q3_A] && s.breakers[DualBreakerId.Q3_B],
+            hint: 'Click Q3-A and Q3-B to close Make-Before-Break bypass paths.',
+        },
+        {
+            id: 3,
+            description: 'Open both Output breakers Q4-A and Q4-B (loads remain live on Bypass).',
+            validationFn: (s) => !s.breakers[DualBreakerId.Q4_A] && !s.breakers[DualBreakerId.Q4_B] && s.loads.dcsDualLive && s.loads.fieldLive,
+            hint: 'Click Q4-A and Q4-B to isolate both UPS outputs.',
+        },
+        {
+            id: 4,
+            description: 'Open QF1-A, QF1-B, Q1-A, and Q1-B to fully isolate both UPS modules.',
+            validationFn: (s) => !s.breakers[DualBreakerId.QF1_A] && !s.breakers[DualBreakerId.QF1_B] && !s.breakers[DualBreakerId.Q1_A] && !s.breakers[DualBreakerId.Q1_B],
+            hint: 'Open QF1-A, QF1-B, Q1-A, and Q1-B.',
+        },
+    ],
+};
+
+export const PROC_DUAL_BOTH_RESTORE: DualProcedure = {
+    id: 'dual_both_restore',
+    name: 'SOP-07: Both Modules Restoration',
+    description: 'Restore both UPS-A & UPS-B from Bypass to 2N.',
+    initialState: {
+        breakers: {
+            ...INITIAL_DUAL_STATE.breakers,
+            [DualBreakerId.Q1_A]: false,
+            [DualBreakerId.Q3_A]: true,
+            [DualBreakerId.Q4_A]: false,
+            [DualBreakerId.QF1_A]: false,
+            [DualBreakerId.Q1_B]: false,
+            [DualBreakerId.Q3_B]: true,
+            [DualBreakerId.Q4_B]: false,
+            [DualBreakerId.QF1_B]: false,
+        },
+        trains: {
+            trainA: {
+                ...INITIAL_DUAL_STATE.trains.trainA,
+                rectifier: { ...INITIAL_DUAL_STATE.trains.trainA.rectifier, status: ComponentStatus.OFF, voltageOut: 0 },
+                inverter: { ...INITIAL_DUAL_STATE.trains.trainA.inverter, status: ComponentStatus.OFF, voltageOut: 0 },
+                staticSwitch: { ...INITIAL_DUAL_STATE.trains.trainA.staticSwitch, mode: 'BYPASS', forceBypass: true },
+                dcBusVoltage: 0,
+            },
+            trainB: {
+                ...INITIAL_DUAL_STATE.trains.trainB,
+                rectifier: { ...INITIAL_DUAL_STATE.trains.trainB.rectifier, status: ComponentStatus.OFF, voltageOut: 0 },
+                inverter: { ...INITIAL_DUAL_STATE.trains.trainB.inverter, status: ComponentStatus.OFF, voltageOut: 0 },
+                staticSwitch: { ...INITIAL_DUAL_STATE.trains.trainB.staticSwitch, mode: 'BYPASS', forceBypass: true },
+                dcBusVoltage: 0,
+            },
+        },
+    },
+    steps: [
+        {
+            id: 1,
+            description: 'Close Q1-A & Q1-B and START Rectifier-A & Rectifier-B (DC >= 200V).',
+            validationFn: (s) => s.breakers[DualBreakerId.Q1_A] && s.breakers[DualBreakerId.Q1_B] && s.trains.trainA.rectifier.status === ComponentStatus.NORMAL && s.trains.trainB.rectifier.status === ComponentStatus.NORMAL,
+            hint: 'Close Q1-A and Q1-B, then start both Rectifiers.',
+        },
+        {
+            id: 2,
+            description: 'Close QF1-A & QF1-B and START Inverter-A & Inverter-B (NORMAL).',
+            validationFn: (s) => s.breakers[DualBreakerId.QF1_A] && s.breakers[DualBreakerId.QF1_B] && s.trains.trainA.inverter.status === ComponentStatus.NORMAL && s.trains.trainB.inverter.status === ComponentStatus.NORMAL,
+            hint: 'Close QF1-A and QF1-B, then start both Inverters.',
+        },
+        {
+            id: 3,
+            description: 'Close Output breakers Q4-A and Q4-B (Make-Before-Break).',
+            validationFn: (s) => s.breakers[DualBreakerId.Q4_A] && s.breakers[DualBreakerId.Q4_B],
+            hint: 'Click Q4-A and Q4-B to close.',
+        },
+        {
+            id: 4,
+            description: 'Open Q3-A & Q3-B and transfer STS-A & STS-B to INVERTER.',
+            validationFn: (s) => !s.breakers[DualBreakerId.Q3_A] && !s.breakers[DualBreakerId.Q3_B] && s.trains.trainA.staticSwitch.mode === 'INVERTER' && s.trains.trainB.staticSwitch.mode === 'INVERTER' && s.redundancy2NOK,
+            hint: 'Open Q3-A and Q3-B, then switch STS-A and STS-B to INVERTER.',
         },
     ],
 };

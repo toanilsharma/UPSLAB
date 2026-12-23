@@ -100,37 +100,45 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     // --- 0. GENSET / UTILITY / BYPASS SOURCE DYNAMICS ---
     const mainsBase = s.controls?.mainsSetpointV ?? 415;
     const bypassBase = s.controls?.bypassSetpointV ?? 415;
+    const mainsFreqBase = s.controls?.freqSetpointHz ?? 50.0;
+    const bypassFreqBase = s.controls?.bypassFreqHz ?? 50.0;
 
     if (s.faults.mainsFailure || mainsBase <= 10) {
-        s.voltages.utilityInput = mainsBase <= 10 ? 0 : 0;
+        s.voltages.utilityInput = 0;
         s.frequencies.utility = 0;
     } else if (s.controls?.gensetMode) {
-        s.frequencies.utility = 50.0 + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04; // ±0.35Hz genset governor hunt
+        s.frequencies.utility = mainsFreqBase + Math.sin(now / 1800) * 0.35 + (Math.random() - 0.5) * 0.04; // ±0.35Hz genset governor hunt
         s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 1400) * 4);
     } else {
         // Real utility grid micro-wander (±0.02Hz, ±0.8V)
-        s.frequencies.utility = 50.0 + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
+        s.frequencies.utility = mainsFreqBase + Math.sin(now / 4200) * 0.02 + Math.cos(now / 1700) * 0.01;
         s.voltages.utilityInput = Math.max(0, mainsBase + Math.sin(now / 3100) * 0.8);
     }
 
-    // Dual-feed Bypass Supply (Utility-B): independent of Mains (Utility-A) unless bypassFailure
+    // Dual-feed Bypass Supply (Utility-B): independent of Mains (Utility-A) in both V and Hz
     if (s.faults.bypassFailure || bypassBase <= 10) {
         s.voltages.bypassInput = 0;
+        s.frequencies.bypass = 0;
     } else {
         s.voltages.bypassInput = s.controls?.gensetMode
             ? Math.max(0, bypassBase + Math.sin(now / 1400) * 4)
             : Math.max(0, bypassBase + Math.sin(now / 3100) * 0.8);
+        s.frequencies.bypass = s.controls?.gensetMode
+            ? bypassFreqBase + Math.sin(now / 1800) * 0.35
+            : bypassFreqBase + Math.sin(now / 4200) * 0.02;
     }
 
-    // --- 1. INPUT STAGE (IEC 62040-3 VFI ±15% Rectifier Window: 353V-477V with hysteresis) ---
+    // --- 1. INPUT STAGE (IEC 62040-3 VFI ±15% V & ±5% Freq Rectifier Window: 353-477V, 47.5-52.5Hz) ---
     const rectWasOn = s.components.rectifier.status === ComponentStatus.NORMAL;
-    const utilityLive = rectWasOn
+    const rectVoltOK = rectWasOn
         ? (s.voltages.utilityInput >= 352.75 && s.voltages.utilityInput <= 477.25)
         : (s.voltages.utilityInput >= 365 && s.voltages.utilityInput <= 465);
+    const rectFreqOK = s.frequencies.utility >= 47.5 && s.frequencies.utility <= 52.5;
+    const utilityLive = rectVoltOK && rectFreqOK;
 
     // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188) + >55C Thermal Runaway Guard
     if (s.components.rectifier.status === ComponentStatus.NORMAL) {
-        if (s.battery.temp > 55) {
+        if (s.battery.temp > 45 || s.controls?.hvacFailure) {
             s.components.rectifier.boostCharge = false;
         } else if (s.battery.chargeLevel < 80) {
             s.components.rectifier.boostCharge = true;
@@ -172,8 +180,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
                 s.components.rectifier.startTimer = 0;
             }
         } else if (s.components.rectifier.status === ComponentStatus.NORMAL) {
-            // PID Simulation: Slight fluctuation around setpoint
-            const targetVoltage = s.components.rectifier.boostCharge ? 235 : 225;
+            // IEEE 1188 Temperature-Compensated Float (-3mV/cell/°C ≈ -0.32V/°C around 25°C)
+            const tempCompFloat = Math.min(232, Math.max(218, 225 - (s.battery.temp - 25) * 0.32));
+            const targetVoltage = s.components.rectifier.boostCharge ? 235 : tempCompFloat;
             s.components.rectifier.voltageOut = targetVoltage + (Math.sin(now / 2000) * 0.2);
             s.components.rectifier.startTimer = 0;
             s.components.rectifier.prechargePct = 100;
@@ -225,8 +234,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
         const battOpenCircuitV = 180 + ((s.battery.chargeLevel / 100) * (212 - 180) * battCurveFactor);
         
-        // Update Internal Resistance
-        s.battery.ri = calculateInternalResistance(s.battery.chargeLevel, s.battery.temp);
+        // Update Internal Resistance (10x impedance spike on battery string fault)
+        s.battery.ri = calculateInternalResistance(s.battery.chargeLevel, s.battery.temp) * (s.faults.batteryFault ? 10 : 1);
         
         // Terminal Voltage = OCV - (I * Ri)
         // currents.battery is positive for charge, negative for discharge
@@ -235,9 +244,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         if (dcSource === 'RECTIFIER') {
             // CHARGING LOGIC
             if (s.battery.chargeLevel < 100) {
-                // Bulk Charge vs Float Charge
+                // Bulk Charge vs Float Charge with Battery Charge Current Limiter (BCL: 0.2C10 = 20A max)
                 const voltageDiff = Math.max(0, busV - battOpenCircuitV);
-                s.currents.battery = voltageDiff * 0.5; // Internal Resistance simulation
+                s.currents.battery = Math.min(20, voltageDiff * 0.5);
 
                 // Load the DC bus slightly
                 busV -= s.currents.battery * 0.05;
@@ -270,6 +279,13 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     s.voltages.dcBus = busV;
 
+    // ANSI 59 DC Overvoltage Protection (>255V DC trips Rectifier to protect DC link & IGBTs)
+    if (s.voltages.dcBus > 255) {
+        s.components.rectifier.status = ComponentStatus.FAULT;
+        s.components.rectifier.voltageOut = 0;
+        s.alarms.push(`CRITICAL: ANSI 59 DC OVERVOLTAGE (${s.voltages.dcBus.toFixed(0)}V > 255V)`);
+    }
+
     // --- FAULT: DC BUS SHORT CIRCUIT ---
     // Bolted DC link short collapses bus voltage, trips Q1 & QF1 on instantaneous DC overcurrent
     if (s.faults.dcBusShortCircuit) {
@@ -287,8 +303,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     // Simulates capacitor ESR increase/failure causing 100Hz ripple (2× line frequency)
     // Ripple amplitude increases, may cause inverter undervoltage during troughs
     if (s.faults.dcLinkCapacitorFailure && s.voltages.dcBus > 0) {
-        // 100Hz ripple with ±50V amplitude (severe degradation)
-        const ripple100Hz = Math.sin((now / 1000) * 2 * Math.PI * 100) * 50;
+        // Healthy battery bank (QF1 closed) damps DC ripple; open QF1 exposes full ±50V 100Hz ripple
+        const rippleAmp = b[BreakerId.QF1] && !s.faults.batteryFault ? 8 : 50;
+        const ripple100Hz = Math.sin((now / 1000) * 2 * Math.PI * 100) * rippleAmp;
         s.voltages.dcBus = Math.max(0, s.voltages.dcBus + ripple100Hz);
     }
 
@@ -298,8 +315,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         s.components.inverter.voltageOut = 0;
         s.components.inverter.startTimer = undefined;
         // Don't change status - let controller manage it
-    } else if (s.voltages.dcBus > 155) {
-        // Inverter needs >155V DC to modulate AC (220V system)
+    } else if (s.voltages.dcBus > 185) {
+        // Inverter needs >185V DC (~1.75V/cell LVD) to modulate AC (220V system)
         if (s.components.inverter.status === ComponentStatus.STARTING) {
             // Strict 10-second reverse timer initialization
             if (s.components.inverter.startTimer === undefined || s.components.inverter.startTimer === 0) {
@@ -376,25 +393,29 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     }
 
     // --- 4. STATIC SWITCH (STS) ---
-    // --- 4. STATIC SWITCH (STS) & PLL SYNC (Bypass ±10% Tolerance: 373.5V-456.5V) ---
-    const bypassAvailable = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5;
+    // --- 4. STATIC SWITCH (STS) & PLL SYNC (Bypass ±10% V & ±1% Freq 49.5-50.5Hz; Crystal 50.0Hz Fallback) ---
+    const bypFreqActual = s.frequencies.bypass ?? 50.0;
+    const bypassFreqInWindow = (bypFreqActual >= 49.5 && bypFreqActual <= 50.5) || s.voltages.bypassInput <= 50;
+    const bypassVoltInWindow = s.voltages.bypassInput >= 373.5 && s.voltages.bypassInput <= 456.5;
+    const bypassAvailable = bypassVoltInWindow && bypassFreqInWindow;
     const q2Closed = b[BreakerId.Q2];
     
     // Update Phase Angles (0-360 degrees) with visual synchroscope rotation + frequency slip
     const dt = 0.2; // 200ms tick
     const VISUAL_ROTATION_DEG = 18; // Smooth 90 deg/sec reference rotation
     const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
-    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((s.frequencies.utility - 50.0) * 360 * dt));
+    const bypFreqRef = bypFreqActual > 1 ? bypFreqActual : 50.0;
+    s.voltages.bypassPhase = normalizeDeg(s.voltages.bypassPhase + VISUAL_ROTATION_DEG + ((bypFreqRef - 50.0) * 360 * dt));
     
-    // Inverter PLL / Tracking Logic
+    // Inverter PLL / Internal Quartz Crystal Oscillator (50.00 Hz ±0.01Hz when Bypass is OOT or absent)
     let targetFreq = 50.0;
     if (bypassAvailable && !s.faults.syncDrift) {
-        targetFreq = s.frequencies.utility;
+        targetFreq = bypFreqRef;
     }
 
-    // Adjust Inverter Frequency towards target (Proportional PLL tracking with realistic micro-jitter)
+    // Adjust Inverter Frequency towards target (Proportional PLL or Crystal Oscillator)
     const freqDiff = targetFreq - s.frequencies.inverter;
-    s.frequencies.inverter += freqDiff * 0.35 + (Math.random() - 0.5) * 0.012;
+    s.frequencies.inverter += freqDiff * (bypassAvailable ? 0.35 : 0.6) + (Math.random() - 0.5) * (bypassAvailable ? 0.012 : 0.004);
 
     const pllPhaseJitter = s.controls?.gensetMode
         ? Math.sin(now / 900) * 1.1 + (Math.random() - 0.5) * 0.4
@@ -420,9 +441,8 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // AUTO-TRANSFER LOGIC (including ECO Mode)
     const ecoActive = Boolean(s.controls?.ecoMode);
-    const bypassFreqInWindow = s.frequencies.utility >= 49.5 && s.frequencies.utility <= 50.5;
-    if (!bypassFreqInWindow && utilityLive) {
-        s.alarms.push('BYPASS FREQ OUT OF WINDOW (49.5-50.5Hz)');
+    if (!bypassFreqInWindow && s.voltages.bypassInput > 50) {
+        s.alarms.push(`PLL UNLOCKED: CRYSTAL 50.0Hz (BYP ${bypFreqRef.toFixed(1)}Hz OOT)`);
     }
     if (s.components.staticSwitch.mode === 'INVERTER') {
         // Failover Conditions
@@ -467,16 +487,25 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
         outputV = Math.max(outputV, s.voltages.bypassInput * BYPASS_XFMR_RATIO * bypLoadDrop);
     }
 
-    // Load Bus Logic
+    // Load Bus Logic (with Industrial Bypass-Assist Short-Circuit Forward Transfer)
     if (s.faults.outputShortCircuit) {
-        // Bolted output short circuit: trips Q4, Q3, and load feeders on instantaneous magnetic overcurrent
-        s.breakers[BreakerId.Q4] = false;
-        s.breakers[BreakerId.Q3] = false;
-        s.breakers[BreakerId.Load1] = false;
-        s.breakers[BreakerId.Load2] = false;
-        s.voltages.loadBus = 0;
-        s.components.inverter.status = ComponentStatus.FAULT;
-        s.components.inverter.voltageOut = 0;
+        if (bypassAvailable && q2Closed && syncError < 5) {
+            // STS forward-transfers to Bypass to provide grid fault MVA for downstream breaker clearing, protecting Inverter
+            s.components.staticSwitch.mode = 'BYPASS';
+            s.breakers[BreakerId.Load1] = false;
+            s.breakers[BreakerId.Load2] = false;
+            s.voltages.loadBus = 0;
+            s.alarms.push('STS BYPASS-ASSIST: CLEARED OUTPUT SHORT (INVERTER PROTECTED)');
+        } else {
+            // No healthy/synced Bypass: trip Q4, Q3, load feeders & Inverter on instantaneous overcurrent
+            s.breakers[BreakerId.Q4] = false;
+            s.breakers[BreakerId.Q3] = false;
+            s.breakers[BreakerId.Load1] = false;
+            s.breakers[BreakerId.Load2] = false;
+            s.voltages.loadBus = 0;
+            s.components.inverter.status = ComponentStatus.FAULT;
+            s.components.inverter.voltageOut = 0;
+        }
     } else if (!q4Closed && !q3Closed) {
         s.voltages.loadBus = 0;
     } else {
@@ -600,7 +629,9 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
 
     // --- 7. ALARMS ---
     if (!utilityLive) {
-        if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && s.voltages.utilityInput < 353) {
+        if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && !rectFreqOK) {
+            s.alarms.push(`AC INPUT FREQ OUT OF RANGE (${s.frequencies.utility.toFixed(1)}Hz, 47.5-52.5Hz)`);
+        } else if (!s.faults.mainsFailure && s.voltages.utilityInput > 50 && s.voltages.utilityInput < 353) {
             s.alarms.push(`AC INPUT UNDERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V < 353V)`);
         } else if (!s.faults.mainsFailure && s.voltages.utilityInput > 477) {
             s.alarms.push(`AC INPUT OVERVOLTAGE (${s.voltages.utilityInput.toFixed(0)}V > 477V)`);
@@ -619,7 +650,13 @@ export const calculatePowerFlow = (prevState: SimulationState): SimulationState 
     if (s.voltages.loadBus < 100 && (b[BreakerId.Load1] || b[BreakerId.Load2])) s.alarms.push('CRITICAL LOAD LOSS');
     if (s.battery.temp > 55) s.alarms.push('CRITICAL: BATTERY THERMAL RUNAWAY RISK (>55°C) - BOOST INHIBITED');
     else if (s.battery.temp > 45) s.alarms.push('BATTERY OVERTEMP');
-    if (b[BreakerId.Q3] && b[BreakerId.Q4]) s.alarms.push('MAINTENANCE BYPASS PARALLEL (OPEN Q4 TO ISOLATE)');
+    if (b[BreakerId.Q3] && b[BreakerId.Q4]) {
+        if (s.components.staticSwitch.syncError > 5) {
+            s.alarms.push(`CRITICAL: ASYNC MBB PARALLEL LOOP (Q3+Q4 CLOSED, ΔΦ ${s.components.staticSwitch.syncError.toFixed(1)}° > 5°)`);
+        } else {
+            s.alarms.push('MAINTENANCE BYPASS PARALLEL (OPEN Q4 TO ISOLATE)');
+        }
+    }
 
     // --- FAULT ALARMS (IEC 62040-3 / IEEE 142) ---
     if (s.faults.bypassFailure) s.alarms.push('BYPASS SUPPLY FAILURE');

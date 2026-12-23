@@ -33,12 +33,12 @@ export const DualDashboard = ({ state, vertical = false, faultSlot }: { state: D
 
     if (vertical) {
         return (
-            <div className="dashboard flex flex-col gap-1 p-1.5 bg-slate-900/95 h-full w-full overflow-y-auto scrollbar-none">
+            <div className="dashboard flex flex-col gap-1.5 p-1.5 bg-slate-900/95 h-full w-full overflow-y-auto scrollbar-none">
                 <DigitalMeter label="Bus A" value={state.voltages.busA} unit="V" min={0} max={150} alertLow={99} alertHigh={121} />
                 <DigitalMeter label="Bus B" value={state.voltages.busB} unit="V" min={0} max={150} alertLow={99} alertHigh={121} />
                 <DigitalMeter label="DSTS Out" value={state.dsts.outputVolts} unit="V" min={0} max={150} alertLow={99} alertHigh={121} />
 
-                {faultSlot && <div className="my-auto py-1">{faultSlot}</div>}
+                {faultSlot && <div className="py-0.5">{faultSlot}</div>}
 
                 <div className="flex flex-col bg-slate-950/80 border border-slate-700/80 rounded px-1.5 py-1">
                     <div className="flex justify-between items-center text-[8px] font-bold text-slate-200 uppercase">
@@ -67,7 +67,7 @@ export const DualDashboard = ({ state, vertical = false, faultSlot }: { state: D
 
                 <div className="flex flex-col bg-slate-950/80 border border-slate-700/80 rounded px-1.5 py-1 text-center">
                     <div className={`text-[8px] font-black uppercase ${state.redundancy2NOK ? 'text-emerald-400' : 'text-amber-400'}`}>
-                        {state.redundancy2NOK ? '2N A+B OK' : 'DEGRADED'}
+                        A:{state.trains.trainA.staticSwitch.mode === 'BYPASS' ? 'BYP' : state.trains.trainA.battery.current < -0.5 ? 'BATT' : 'INV'} · B:{state.trains.trainB.staticSwitch.mode === 'BYPASS' ? 'BYP' : state.trains.trainB.battery.current < -0.5 ? 'BATT' : 'INV'}
                     </div>
                     <div className={`text-[8px] font-bold uppercase ${sysColor} truncate`} title={sysLabel}>
                         {sysLabel}

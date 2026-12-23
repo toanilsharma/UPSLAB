@@ -97,6 +97,7 @@ export interface ParallelSimulationState {
     };
     frequencies: {
         utility: number;
+        bypass?: number;
         load: number;
     };
     currents: {
@@ -142,6 +143,8 @@ export interface ParallelSimulationState {
         hvacFailure?: boolean;
         mainsSetpointV?: number;
         bypassSetpointV?: number;
+        freqSetpointHz?: number;
+        bypassFreqHz?: number;
     };
     alarms: string[];
     lastTick: number;

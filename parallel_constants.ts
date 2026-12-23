@@ -231,7 +231,6 @@ export const PROC_RETURN_FROM_BYPASS_PARALLEL: ParallelProcedure = {
         },
         voltages: {
             ...INITIAL_PARALLEL_STATE.voltages,
-            dcBus: 0,
             loadBus: 415,
         }
     },

@@ -104,10 +104,10 @@ export const VectorDiagram: React.FC<VectorDiagramProps> = ({
 
     const StatusIcon = computedStatus === 'SYNCED' ? ShieldCheck : computedStatus === 'DRIFTING' ? Activity : ZapOff;
 
-    // Compact 98x98 SVG dial so everything fits cleanly in h-36 (144px dock)
-    const size = 98;
+    // Compact 82x82 SVG dial so everything fits cleanly in h-32 / h-36 dock
+    const size = 82;
     const center = size / 2;
-    const radius = 36;
+    const radius = 30;
 
     const getPoint = (angleDeg: number, len: number) => {
         const rad = (angleDeg - 90) * (Math.PI / 180);

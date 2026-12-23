@@ -60,8 +60,8 @@ export const SyncOscilloscope: React.FC<SyncOscilloscopeProps> = ({
     };
 
     return (
-        <div className="border-t border-slate-800 bg-slate-950/90 p-2.5 shrink-0">
-            <div className="flex items-center justify-between mb-1.5">
+        <div className="border-t border-slate-800 bg-slate-950/90 p-1.5 shrink-0">
+            <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-1.5">
                     <Activity size={12} className="text-cyan-400" />
                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-200">
@@ -79,7 +79,7 @@ export const SyncOscilloscope: React.FC<SyncOscilloscopeProps> = ({
             </div>
 
             {/* 4-Channel Interactive Legend / Toggle Pills */}
-            <div className="grid grid-cols-2 gap-1 mb-1.5">
+            <div className="grid grid-cols-2 gap-1 mb-1">
                 {traces.map((tr, idx) => {
                     const active = isOn(tr.id);
                     return (
@@ -104,8 +104,8 @@ export const SyncOscilloscope: React.FC<SyncOscilloscopeProps> = ({
             </div>
 
             {/* 4-Channel Simultaneous Oscilloscope Screen */}
-            <div className="rounded border border-slate-800 bg-[#020617] p-1 relative overflow-hidden">
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[84px] block">
+            <div className="rounded border border-slate-800 bg-[#020617] p-0.5 relative overflow-hidden">
+                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[60px] block">
                     {/* Graticule Grid */}
                     <line x1="0" y1={MID} x2={W} y2={MID} stroke="#1e293b" strokeWidth="1" />
                     <line x1={W / 4} y1="0" x2={W / 4} y2={H} stroke="#0f172a" strokeWidth="1" />
@@ -131,7 +131,7 @@ export const SyncOscilloscope: React.FC<SyncOscilloscopeProps> = ({
             </div>
 
             {/* Delta Telemetry */}
-            <div className="grid grid-cols-3 gap-1 mt-1.5 text-center font-mono">
+            <div className="grid grid-cols-3 gap-1 mt-1 text-center font-mono">
                 <div className="bg-slate-900/90 border border-slate-800 rounded px-1 py-0.5">
                     <div className="text-[8px] text-slate-400">MAX ΔΦ</div>
                     <div className={`text-[10px] font-black ${absPhase > 5 ? 'text-red-400' : 'text-emerald-300'}`}>

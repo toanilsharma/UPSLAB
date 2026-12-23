@@ -27,33 +27,51 @@ export const ProcedurePanel: React.FC<ProcedurePanelProps> = ({
 
   if (!procedure) {
     return (
-      <div className="procedure-panel h-full p-4 pl-6 flex flex-col gap-2.5 overflow-y-auto">
-        <h2 className="text-lg font-bold text-slate-200">Standard Operating Procedures</h2>
-        <button onClick={() => onSelectProcedure('maint_bypass')} className="bg-slate-700 hover:bg-blue-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-          <div className="font-bold text-sm">SOP-01: Maint. Bypass Transfer</div>
-          <div className="text-[11px] text-slate-400">Normal -&gt; Maintenance (UPS Isolation)</div>
+      <div className="procedure-panel h-full p-3 pl-4 flex flex-col gap-1.5 overflow-y-auto">
+        <h2 className="text-sm font-black uppercase tracking-wider text-slate-200 mb-0.5">Standard Operating Procedures</h2>
+        <button onClick={() => onSelectProcedure('maint_bypass')} className="bg-amber-950/50 hover:bg-amber-900/60 py-1.5 px-2.5 rounded text-left border border-amber-500/40 border-l-4 border-l-amber-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-01: Maint. Bypass Transfer</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">ISOLATE</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Normal -&gt; Maintenance (UPS Isolation)</div>
         </button>
-        <button onClick={() => onSelectProcedure('return_bypass')} className="bg-slate-700 hover:bg-blue-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-          <div className="font-bold text-sm">SOP-02: Return from Bypass</div>
-          <div className="text-[11px] text-slate-400">Maintenance -&gt; Normal (Make-Before-Break)</div>
+        <button onClick={() => onSelectProcedure('return_bypass')} className="bg-emerald-950/50 hover:bg-emerald-900/60 py-1.5 px-2.5 rounded text-left border border-emerald-500/40 border-l-4 border-l-emerald-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-02: Return from Bypass</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">RESTORE</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Maintenance -&gt; Normal (Make-Before-Break)</div>
         </button>
-        <button onClick={() => onSelectProcedure('black_start')} className="bg-slate-700 hover:bg-orange-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-          <div className="font-bold text-sm">SOP-03: Black Start</div>
-          <div className="text-[11px] text-slate-400">Dead Bus Recovery via Battery</div>
+        <button onClick={() => onSelectProcedure('black_start')} className="bg-cyan-950/50 hover:bg-cyan-900/60 py-1.5 px-2.5 rounded text-left border border-cyan-500/40 border-l-4 border-l-cyan-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-03: Black Start</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 shrink-0">START</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Dead Bus Recovery via Battery</div>
         </button>
-        <button onClick={() => onSelectProcedure('cold_start')} className="bg-slate-700 hover:bg-teal-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-          <div className="font-bold text-sm">SOP-04: Cold Start</div>
-          <div className="text-[11px] text-slate-400">Energize from Total Shutdown</div>
+        <button onClick={() => onSelectProcedure('cold_start')} className="bg-cyan-950/50 hover:bg-cyan-900/60 py-1.5 px-2.5 rounded text-left border border-cyan-500/40 border-l-4 border-l-cyan-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-04: Cold Start</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 shrink-0">START</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Energize from Total Shutdown</div>
         </button>
-        <button onClick={() => onSelectProcedure('emergency')} className="bg-slate-700 hover:bg-red-600 py-1.5 px-3 rounded text-left border border-slate-600 ring-1 ring-red-500 transition-colors">
-          <div className="font-bold text-sm">SOP-05: EMERGENCY ISOLATION</div>
-          <div className="text-[11px] text-slate-400">Fire / Overload Response</div>
+        <button onClick={() => onSelectProcedure('emergency')} className="bg-rose-950/55 hover:bg-rose-900/65 py-1.5 px-2.5 rounded text-left border border-rose-500/50 border-l-4 border-l-rose-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-05: EMERGENCY ISOLATION</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300 shrink-0">EMERG</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Fire / Overload Response</div>
         </button>
-        <button onClick={() => onSelectProcedure('failure_recovery')} className="bg-slate-700 hover:bg-purple-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-          <div className="font-bold text-sm">SOP-06: RECTIFIER FAULT</div>
-          <div className="text-[11px] text-slate-400">Live Failure Recovery Drill</div>
+        <button onClick={() => onSelectProcedure('failure_recovery')} className="bg-rose-950/45 hover:bg-rose-900/60 py-1.5 px-2.5 rounded text-left border border-rose-500/40 border-l-4 border-l-rose-400 transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-bold text-xs text-white leading-tight">SOP-06: RECTIFIER FAULT</span>
+            <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 shrink-0">DRILL</span>
+          </div>
+          <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Live Failure Recovery Drill</div>
         </button>
-        <div className="mt-2 p-3 bg-yellow-900/20 border border-yellow-700/50 rounded text-xs text-yellow-200 leading-normal">
+        <div className="mt-1 p-2.5 bg-yellow-900/20 border border-yellow-700/50 rounded text-[11px] text-yellow-200 leading-snug">
           WARNING: Select a procedure to begin training. Deviations from SOP may result in simulated equipment damage or load loss.
         </div>
       </div>

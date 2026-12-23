@@ -70,6 +70,7 @@ export interface SimulationState {
   };
   frequencies: {
     utility: number;
+    bypass?: number;
     inverter: number;
     load: number;
   };
@@ -125,6 +126,8 @@ export interface SimulationState {
     hvacFailure?: boolean;  // Server room HVAC failure (42C ambient)
     mainsSetpointV?: number;  // Nominal 415V 3-phase input voltage (0-500V)
     bypassSetpointV?: number; // Nominal 415V 3-phase bypass voltage (0-500V)
+    freqSetpointHz?: number;  // Nominal 50.0Hz mains frequency (46.0-54.0Hz)
+    bypassFreqHz?: number;    // Nominal 50.0Hz bypass frequency (46.0-54.0Hz)
   };
   // timestamp for physics delta calculations
   lastTick: number;

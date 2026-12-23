@@ -681,7 +681,7 @@ export const SLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComponentCli
 
                 {/* DC Link */}
                 <Node x={350} y={140} />
-                <PowerLine d="M350,140 L350,260" energized={dcBusLive} voltageLevel="225DC" thick currentFlow={dcBusLive && (invActive || battAmps > 1) ? (invActive ? outputAmps : 0) + battAmps : 0} />
+                <PowerLine d="M350,140 L350,260" energized={dcBusLive} voltageLevel="225DC" thick currentFlow={dcBusLive && (invActive || battAmps > 1) ? (invActive ? outputAmps : 0) + battAmps : 0} reverse={isDischarging && !(components.rectifier.status === ComponentStatus.NORMAL && inputToRect)} />
                 <g onMouseEnter={() => setHoverPill({ name: 'DC Link Filter Capacitor Bank', metrics: faults.dcLinkCapacitorFailure ? 'FAULT: High 100Hz ESR Ripple' : `${voltages.dcBus.toFixed(0)}V DC Nominal` })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                     <Capacitor x={350} y={195} fault={faults.dcLinkCapacitorFailure} />
                 </g>

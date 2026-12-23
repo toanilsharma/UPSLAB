@@ -121,6 +121,14 @@ export const ParallelFaceplate: React.FC<FaceplateProps> = ({ type, data, onClos
                                     <div className="text-[10px] text-slate-500">EFFICIENCY</div>
                                     <div className="text-sm font-mono text-cyan-400">{eff}%</div>
                                 </div>
+                                {compName === 'inverter' && (
+                                    <div className="col-span-2 bg-slate-900 p-2 rounded flex justify-between items-center text-[11px] font-mono">
+                                        <span className="text-slate-500">SYNC CLOCK</span>
+                                        <span className={data.freq >= 49.95 && data.freq <= 50.05 ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                                            {data.freq ? `${data.freq.toFixed(2)} Hz` : '50.00 Hz (XTAL)'}
+                                        </span>
+                                    </div>
+                                )}
                             </>
                         ) : (
                             <div className="col-span-2 bg-slate-900 p-2 rounded">

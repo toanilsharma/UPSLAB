@@ -162,12 +162,12 @@ const PowerLine = ({ d, energized, voltageLevel = '110V', warning = false, thick
 };
 
 // 60fps Hardware-Accelerated Energy Packet Flow Indicator
-const FlowIndicator = ({ d, energized, reverse = false }: { d: string, energized: boolean, reverse?: boolean }) => {
+const FlowIndicator = ({ d, energized, reverse = false, color = '#ffffff' }: { d: string, energized: boolean, reverse?: boolean, color?: string }) => {
     if (!energized) return null;
 
     return (
         <>
-            <circle r="2.8" fill="#ffffff" opacity="0.95">
+            <circle r="2.8" fill={color} opacity="0.95">
                 <animateMotion
                     dur="1.2s"
                     repeatCount="indefinite"
@@ -655,15 +655,15 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'DC Link L-C Filter (100 kVA)', metrics: '0.6mH / 22mF · 225V DC Bus' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={320} y={112} color={modules.module1.dcBusVoltage > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="0.6mH/22mF" fault={state.faults.dcLinkCapacitorFailure} />
                     </g>
-                    <FlowIndicator d="M280,112 L370,112" energized={modules.module1.dcBusVoltage > 50} />
+                    <FlowIndicator d="M280,112 L370,112" energized={modules.module1.rectifier.status === ComponentStatus.NORMAL && voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_1] && ((modules.module1.inverter.status === ComponentStatus.NORMAL && modules.module1.staticSwitch.mode === 'INVERTER' && breakers[ParallelBreakerId.Q4_1]) || modules.module1.battery.current > 0.5)} />
                     <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">+ 225VDC</text>
                     <ThreePhaseTick x={95} y={112} color="#38bdf8" />
                     <Node x={370} y={112} />
 
                     {/* Battery branch logic */}
                     {(() => {
-                        const isDischarging = (modules.module1.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module1.inverter.status === ComponentStatus.NORMAL && breakers[ParallelBreakerId.QF1_1];
-                        const battFlowActive = breakers[ParallelBreakerId.QF1_1] && (isDischarging || Math.abs(modules.module1.battery.current) > 1.5);
+                        const isDischarging = modules.module1.battery.current < -0.5 && breakers[ParallelBreakerId.QF1_1];
+                        const battFlowActive = breakers[ParallelBreakerId.QF1_1] && (isDischarging || modules.module1.battery.current > 0.5);
 
                         return (
                             <>
@@ -687,7 +687,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* INVERTER */}
                     <PowerLine d="M370,112 L420,112" energized={modules.module1.dcBusVoltage > 50} voltageLevel="225DC" />
-                    <FlowIndicator d="M370,112 L420,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M370,112 L420,112" energized={modules.module1.dcBusVoltage > 50 && modules.module1.inverter.status === ComponentStatus.NORMAL && modules.module1.staticSwitch.mode === 'INVERTER' && !modules.module1.staticSwitch.isIsolated && breakers[ParallelBreakerId.Q4_1]} />
                     <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module1.inverter" status={modules.module1.inverter.status} timer={modules.module1.inverter.startTimer} isHighlighted={highlightTarget === 'module1.inverter'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
@@ -714,7 +714,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'Sine-Wave Output LC Filter (100 kVA)', metrics: '60µH / 750µF · THD <2%' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={485} y={112} color={modules.module1.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} label="LC FLT" spec="60µH/750µF" />
                     </g>
-                    <FlowIndicator d="M470,112 L500,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M470,112 L500,112" energized={modules.module1.inverter.status === ComponentStatus.NORMAL && modules.module1.staticSwitch.mode === 'INVERTER' && !modules.module1.staticSwitch.isIsolated && breakers[ParallelBreakerId.Q4_1]} />
                     <Node x={500} y={52} />
                     <Node x={500} y={112} />
 
@@ -820,15 +820,15 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'M2 DC Link L-C Filter (100 kVA)', metrics: `0.6mH / 22mF · ${modules.module2.dcBusVoltage.toFixed(0)}V DC` })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={320} y={112} color={modules.module2.dcBusVoltage > 50 ? '#eab308' : '#64748b'} label="DC FLT" spec="0.6mH/22mF" fault={state.faults.dcLinkCapacitorFailure} />
                     </g>
-                    <FlowIndicator d="M280,112 L370,112" energized={modules.module2.dcBusVoltage > 50} />
+                    <FlowIndicator d="M280,112 L370,112" energized={modules.module2.rectifier.status === ComponentStatus.NORMAL && voltages.utilityInput > 50 && breakers[ParallelBreakerId.Q1_2] && ((modules.module2.inverter.status === ComponentStatus.NORMAL && modules.module2.staticSwitch.mode === 'INVERTER' && breakers[ParallelBreakerId.Q4_2]) || modules.module2.battery.current > 0.5)} />
                     <text x="325" y="105" textAnchor="middle" className="fill-yellow-400 text-[11px] font-bold">+ 225VDC</text>
                     <ThreePhaseTick x={95} y={112} color="#38bdf8" />
                     <Node x={370} y={112} />
 
                     {/* Battery branch logic */}
                     {(() => {
-                        const isDischarging = (modules.module2.rectifier.status !== ComponentStatus.NORMAL || voltages.utilityInput < 50) && modules.module2.inverter.status === ComponentStatus.NORMAL && breakers[ParallelBreakerId.QF1_2];
-                        const battFlowActive = breakers[ParallelBreakerId.QF1_2] && (isDischarging || Math.abs(modules.module2.battery.current) > 1.5);
+                        const isDischarging = modules.module2.battery.current < -0.5 && breakers[ParallelBreakerId.QF1_2];
+                        const battFlowActive = breakers[ParallelBreakerId.QF1_2] && (isDischarging || modules.module2.battery.current > 0.5);
 
                         return (
                             <>
@@ -852,7 +852,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
 
                     {/* INVERTER */}
                     <PowerLine d="M370,112 L420,112" energized={modules.module2.dcBusVoltage > 50} voltageLevel="225DC" />
-                    <FlowIndicator d="M370,112 L420,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M370,112 L420,112" energized={modules.module2.dcBusVoltage > 50 && modules.module2.inverter.status === ComponentStatus.NORMAL && modules.module2.staticSwitch.mode === 'INVERTER' && !modules.module2.staticSwitch.isIsolated && breakers[ParallelBreakerId.Q4_2]} />
                     <ComponentBox x={420} y={88} w={50} h={48} label="INV" type="module2.inverter" status={modules.module2.inverter.status} timer={modules.module2.inverter.startTimer} isHighlighted={highlightTarget === 'module2.inverter'} onHover={handleHover} onLeave={handleLeave} onClick={onComponentClick}>
                         <IGBT size={24} color={modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} />
                     </ComponentBox>
@@ -879,7 +879,7 @@ export const ParallelSLD: React.FC<SLDProps> = ({ state, onBreakerToggle, onComp
                     <g onMouseEnter={() => setHoverPill({ name: 'M2 Sine-Wave Output LC Filter (100 kVA)', metrics: '60µH / 750µF · THD <2%' })} onMouseLeave={() => setHoverPill(null)} className="cursor-help">
                         <LCFilter x={485} y={112} color={modules.module2.inverter.status === ComponentStatus.NORMAL ? '#22c55e' : '#64748b'} label="LC FLT" spec="60µH/750µF" />
                     </g>
-                    <FlowIndicator d="M470,112 L500,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL} />
+                    <FlowIndicator d="M470,112 L500,112" energized={modules.module2.inverter.status === ComponentStatus.NORMAL && modules.module2.staticSwitch.mode === 'INVERTER' && !modules.module2.staticSwitch.isIsolated && breakers[ParallelBreakerId.Q4_2]} />
                     <Node x={500} y={52} />
                     <Node x={500} y={112} />
 

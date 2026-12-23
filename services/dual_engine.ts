@@ -23,6 +23,8 @@ function processTrain(
     trainIn: UPSModuleState,
     utilityV: number,
     bypassV: number,
+    rectFreqOK: boolean,
+    bypassFreqOK: boolean,
     breakers: { q1: boolean; q2: boolean; q3: boolean; q4: boolean; qf1: boolean },
     dcShort: boolean,
     batteryFault: boolean,
@@ -34,10 +36,11 @@ function processTrain(
 ): UPSModuleState {
     const t = JSON.parse(JSON.stringify(trainIn)) as UPSModuleState;
     const rectWasOn = t.rectifier.status === ComponentStatus.NORMAL;
-    const utilityLive = rectWasOn
+    const rectVoltOK = rectWasOn
         ? (utilityV >= 352.75 && utilityV <= 477.25)
         : (utilityV >= 365 && utilityV <= 465);
-    const bypassLive = bypassV >= 373.5 && bypassV <= 456.5;
+    const utilityLive = rectVoltOK && rectFreqOK;
+    const bypassLive = bypassV >= 373.5 && bypassV <= 456.5 && bypassFreqOK;
 
     // Automatic Boost (235V) vs Float (225V) Charging (IEEE 1188) + >55C Thermal Runaway Guard
     if (t.rectifier.status === ComponentStatus.NORMAL) {
@@ -68,7 +71,8 @@ function processTrain(
                 t.rectifier.startTimer = 0;
             }
         } else if (t.rectifier.status === ComponentStatus.NORMAL) {
-            const targetV = t.rectifier.boostCharge ? 235 : 225;
+            const tempCompFloat = Math.min(232, Math.max(218, 225 - (t.battery.temp - 25) * 0.32));
+            const targetV = t.rectifier.boostCharge ? 235 : tempCompFloat;
             t.rectifier.voltageOut = targetV + Math.sin(now / 2000) * 0.2;
             t.rectifier.prechargePct = 100;
             t.rectifier.walkInPct = 100;
@@ -97,11 +101,11 @@ function processTrain(
         if (t.battery.chargeLevel > 90) curve = 1.05;
         else if (t.battery.chargeLevel < 20) curve = 0.90;
         const ocv = 180 + (t.battery.chargeLevel / 100) * 32 * curve;
-        t.battery.ri = calcRi(t.battery.chargeLevel, t.battery.temp);
+        t.battery.ri = calcRi(t.battery.chargeLevel, t.battery.temp) * (batteryFault ? 10 : 1);
         t.battery.voltage = ocv;
         if (dcSource === 'RECT') {
             if (t.battery.chargeLevel < 100) {
-                t.battery.current = Math.max(0, busV - ocv) * 0.5;
+                t.battery.current = Math.min(20, Math.max(0, busV - ocv) * 0.5);
                 t.battery.chargeLevel = Math.min(100, t.battery.chargeLevel + t.battery.current / 1000);
             } else {
                 t.battery.current = 0.2;
@@ -120,17 +124,24 @@ function processTrain(
     }
 
     if (dcCapFault && busV > 0) {
-        const ripple = Math.sin((now / 1000) * 2 * Math.PI * 100) * 50;
+        const rippleAmp = breakers.qf1 && !batteryFault ? 8 : 50;
+        const ripple = Math.sin((now / 1000) * 2 * Math.PI * 100) * rippleAmp;
         busV = Math.max(0, busV + ripple);
     }
     t.dcBusVoltage = dcShort ? 0 : busV;
+
+    // ANSI 59 DC Overvoltage Protection (>255V DC)
+    if (t.dcBusVoltage > 255) {
+        t.rectifier.status = ComponentStatus.FAULT;
+        t.rectifier.voltageOut = 0;
+    }
 
     // 3. Inverter
     if (dcShort || t.inverter.status === ComponentStatus.FAULT) {
         t.inverter.status = ComponentStatus.FAULT;
         t.inverter.voltageOut = 0;
         t.inverter.startTimer = undefined;
-    } else if (t.dcBusVoltage > 155 && t.inverter.status !== ComponentStatus.OFF) {
+    } else if (t.dcBusVoltage > 185 && t.inverter.status !== ComponentStatus.OFF) {
         if (t.inverter.status === ComponentStatus.STARTING) {
             if (t.inverter.startTimer === undefined || t.inverter.startTimer === 0) t.inverter.startTimer = 10.0;
             t.inverter.startTimer = Math.max(0, t.inverter.startTimer - 0.2);
@@ -202,33 +213,39 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     const VISUAL_ROT_DEG = 18;
     const normDeg = (d: number) => ((d % 360) + 360) % 360;
 
-    // 0. Utility & Bypass Sources
+    // 0. Utility & Bypass Sources (Independent Mains-A, Mains-B, Bypass Voltages & Frequencies)
     const genset = Boolean(s.controls?.gensetMode);
-    const mainsBase = s.controls?.mainsSetpointV ?? 415;
+    const mainsABase = s.controls?.mainsSetpointV ?? 415;
+    const mainsBBase = s.controls?.mainsBSetpointV ?? mainsABase;
     const bypassBase = s.controls?.bypassSetpointV ?? 415;
+    const mainsAFreqBase = s.controls?.freqSetpointHz ?? 50.0;
+    const mainsBFreqBase = s.controls?.mainsBFreqHz ?? mainsAFreqBase;
+    const bypassFreqBase = s.controls?.bypassFreqHz ?? 50.0;
 
-    if (s.faults.mainsAFailure || mainsBase <= 10) {
+    if (s.faults.mainsAFailure || mainsABase <= 10) {
         s.voltages.utilityAInput = 0;
         s.frequencies.utilityA = 0;
     } else {
-        s.voltages.utilityAInput = Math.max(0, genset ? mainsBase + Math.sin(now / 1400) * 4 : mainsBase + Math.sin(now / 3100) * 0.8);
-        s.frequencies.utilityA = genset ? 50.0 + Math.sin(now / 1800) * 0.35 : 50.0 + Math.sin(now / 4200) * 0.02;
+        s.voltages.utilityAInput = Math.max(0, genset ? mainsABase + Math.sin(now / 1400) * 4 : mainsABase + Math.sin(now / 3100) * 0.8);
+        s.frequencies.utilityA = genset ? mainsAFreqBase + Math.sin(now / 1800) * 0.35 : mainsAFreqBase + Math.sin(now / 4200) * 0.02;
     }
 
-    if (s.faults.mainsBFailure || mainsBase <= 10) {
+    if (s.faults.mainsBFailure || mainsBBase <= 10) {
         s.voltages.utilityBInput = 0;
         s.frequencies.utilityB = 0;
     } else {
-        s.voltages.utilityBInput = Math.max(0, genset ? mainsBase + Math.sin(now / 1500) * 4 : mainsBase + Math.cos(now / 3100) * 0.8);
-        s.frequencies.utilityB = genset ? 50.0 + Math.cos(now / 1800) * 0.35 : 50.0 + Math.cos(now / 4200) * 0.02;
+        s.voltages.utilityBInput = Math.max(0, genset ? mainsBBase + Math.sin(now / 1500) * 4 : mainsBBase + Math.cos(now / 3100) * 0.8);
+        s.frequencies.utilityB = genset ? mainsBFreqBase + Math.cos(now / 1800) * 0.35 : mainsBFreqBase + Math.cos(now / 4200) * 0.02;
     }
 
     if (s.faults.bypassFailure || bypassBase <= 10) {
         s.voltages.bypassAInput = 0;
         s.voltages.bypassBInput = 0;
+        s.frequencies.bypass = 0;
     } else {
         s.voltages.bypassAInput = Math.max(0, bypassBase + Math.sin(now / 3100) * 0.8);
         s.voltages.bypassBInput = Math.max(0, bypassBase + Math.cos(now / 3100) * 0.8);
+        s.frequencies.bypass = genset ? bypassFreqBase + Math.sin(now / 1800) * 0.35 : bypassFreqBase + Math.sin(now / 4200) * 0.02;
     }
 
     // Enforce DC short breaker trips
@@ -241,19 +258,34 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.breakers[DualBreakerId.QF1_B] = false;
     }
 
-    // Phase & Proportional PLL Sync Tracking
-    s.voltages.bypassPhase = normDeg(s.voltages.bypassPhase + VISUAL_ROT_DEG + (s.frequencies.utilityA - 50) * 360 * dt);
+    // Phase & Proportional PLL Sync Tracking (with Internal 50.00Hz Crystal Oscillator Fallback)
+    const bypFreqRef = (s.frequencies.bypass ?? 50.0) > 1 ? (s.frequencies.bypass ?? 50.0) : 50.0;
+    const bypassFreqOK = bypFreqRef >= 49.5 && bypFreqRef <= 50.5;
+    const rectAFreqOK = s.frequencies.utilityA >= 47.5 && s.frequencies.utilityA <= 52.5;
+    const rectBFreqOK = s.frequencies.utilityB >= 47.5 && s.frequencies.utilityB <= 52.5;
+    const bypassVoltOK = s.voltages.bypassAInput >= 373.5 && s.voltages.bypassAInput <= 456.5;
+
+    s.voltages.bypassPhase = normDeg(s.voltages.bypassPhase + VISUAL_ROT_DEG + (bypFreqRef - 50) * 360 * dt);
     if (s.faults.syncDrift) {
         s.frequencies.busA = 50.0 + Math.sin(now / 3000) * 2.5;
         s.voltages.busAPhase = normDeg(s.voltages.busAPhase + VISUAL_ROT_DEG + (s.frequencies.busA - 50) * 360 * dt);
-    } else {
-        const targetFreqA = s.frequencies.utilityA > 40 ? s.frequencies.utilityA : 50.0;
-        s.frequencies.busA += (targetFreqA - s.frequencies.busA) * 0.35 + (Math.random() - 0.5) * 0.01;
+    } else if (bypassFreqOK && bypassVoltOK) {
+        s.frequencies.busA += (bypFreqRef - s.frequencies.busA) * 0.35 + (Math.random() - 0.5) * 0.01;
         s.voltages.busAPhase = normDeg(s.voltages.bypassPhase + Math.sin(now / 1100) * 0.35);
+    } else {
+        // Internal Crystal Oscillator 50.00Hz ± 0.01Hz
+        s.frequencies.busA += (50.0 - s.frequencies.busA) * 0.6 + (Math.random() - 0.5) * 0.004;
+        s.voltages.busAPhase = normDeg(s.voltages.busAPhase + VISUAL_ROT_DEG + (s.frequencies.busA - 50) * 360 * dt);
     }
-    const targetFreqB = s.frequencies.utilityB > 40 ? s.frequencies.utilityB : 50.0;
-    s.frequencies.busB += (targetFreqB - s.frequencies.busB) * 0.35 + (Math.random() - 0.5) * 0.01;
-    s.voltages.busBPhase = normDeg(s.voltages.bypassPhase + Math.cos(now / 1200) * 0.35);
+
+    if (bypassFreqOK && bypassVoltOK) {
+        s.frequencies.busB += (bypFreqRef - s.frequencies.busB) * 0.35 + (Math.random() - 0.5) * 0.01;
+        s.voltages.busBPhase = normDeg(s.voltages.bypassPhase + Math.cos(now / 1200) * 0.35);
+    } else {
+        // Internal Crystal Oscillator 50.00Hz ± 0.01Hz (tracks Bus A phase via sync link)
+        s.frequencies.busB += (50.0 - s.frequencies.busB) * 0.6 + (Math.random() - 0.5) * 0.004;
+        s.voltages.busBPhase = normDeg(s.voltages.busAPhase + Math.cos(now / 1200) * 0.35);
+    }
 
     const calcSyncErr = (p1: number, p2: number) => {
         let e = Math.abs(p1 - p2);
@@ -271,6 +303,8 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.trains.trainA,
         s.voltages.utilityAInput,
         s.voltages.bypassAInput,
+        rectAFreqOK,
+        bypassFreqOK,
         {
             q1: s.breakers[DualBreakerId.Q1_A],
             q2: s.breakers[DualBreakerId.Q2_A],
@@ -290,6 +324,8 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.trains.trainB,
         s.voltages.utilityBInput,
         s.voltages.bypassBInput,
+        rectBFreqOK,
+        bypassFreqOK,
         {
             q1: s.breakers[DualBreakerId.Q1_B],
             q2: s.breakers[DualBreakerId.Q2_B],
@@ -367,13 +403,22 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.dsts.outputVolts = 0;
     } else {
         const prevSrc = s.dsts.selectedSource;
+        const busAOnInv = s.trains.trainA.staticSwitch.mode === 'INVERTER' && !s.breakers[DualBreakerId.Q3_A];
+        const busBOnInv = s.trains.trainB.staticSwitch.mode === 'INVERTER' && !s.breakers[DualBreakerId.Q3_B];
+
         if (s.dsts.selectedSource === 'A') {
             if (!dstsFeedALive && dstsFeedBLive) {
                 s.dsts.selectedSource = 'B';
                 s.dsts.transferCount += 1;
                 s.dsts.retransferHoldTimer = 5.0;
                 s.dsts.lastTransferMs = s.dsts.syncError > 10 ? 18.5 : 3.1;
-            } else if (s.dsts.preferredSource === 'B' && dstsFeedBLive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+            } else if (!busAOnInv && busBOnInv && dstsFeedBLive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+                // Inverter-First Priority: prefer clean Inverter-fed Bus B over Bypass-fed Bus A
+                s.dsts.selectedSource = 'B';
+                s.dsts.transferCount += 1;
+                s.dsts.retransferHoldTimer = 5.0;
+                s.dsts.lastTransferMs = 3.1;
+            } else if (s.dsts.preferredSource === 'B' && dstsFeedBLive && s.voltages.busB >= 103 && (busBOnInv || !busAOnInv) && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
                 if ((s.dsts.retransferHoldTimer ?? 0) > 0) {
                     s.dsts.retransferHoldTimer = Math.max(0, (s.dsts.retransferHoldTimer ?? 0) - 0.2);
                 } else {
@@ -387,7 +432,13 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
                 s.dsts.transferCount += 1;
                 s.dsts.retransferHoldTimer = 5.0;
                 s.dsts.lastTransferMs = s.dsts.syncError > 10 ? 18.5 : 3.1;
-            } else if (s.dsts.preferredSource === 'A' && dstsFeedALive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+            } else if (!busBOnInv && busAOnInv && dstsFeedALive && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
+                // Inverter-First Priority: prefer clean Inverter-fed Bus A over Bypass-fed Bus B
+                s.dsts.selectedSource = 'A';
+                s.dsts.transferCount += 1;
+                s.dsts.retransferHoldTimer = 5.0;
+                s.dsts.lastTransferMs = 3.1;
+            } else if (s.dsts.preferredSource === 'A' && dstsFeedALive && s.voltages.busA >= 103 && (busAOnInv || !busBOnInv) && s.dsts.autoRetransfer && s.dsts.syncError < 5) {
                 if ((s.dsts.retransferHoldTimer ?? 0) > 0) {
                     s.dsts.retransferHoldTimer = Math.max(0, (s.dsts.retransferHoldTimer ?? 0) - 0.2);
                 } else {
@@ -417,15 +468,16 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
         s.breakers[DualBreakerId.CB_DCS_B] = false;
     }
 
-    // 7. Load-End Consumers (DCS Dual-PSU, Field Instruments via DSTS, Single-Cord Load)
+    // 7. Load-End Consumers (DCS Dual-PSU with OR-ing diode drop & 52%/48% sharing, Field via DSTS, Single-Cord)
     s.loads.dcsPsuA = !s.faults.dcsShortCircuit && s.voltages.busA > 90 && s.breakers[DualBreakerId.CB_DCS_A];
     s.loads.dcsPsuB = !s.faults.dcsShortCircuit && s.voltages.busB > 90 && s.breakers[DualBreakerId.CB_DCS_B];
     s.loads.dcsDualLive = s.loads.dcsPsuA || s.loads.dcsPsuB;
-    s.loads.dcs24VBus = s.loads.dcsDualLive ? 24.1 : 0;
+    const bothDcsPsu = s.loads.dcsPsuA && s.loads.dcsPsuB;
+    s.loads.dcs24VBus = s.loads.dcsDualLive ? (bothDcsPsu ? 24.1 : 23.7) : 0;
     s.loads.dcsKW = s.loads.dcsDualLive ? 40 * loadScale : 0;
-    const totalDcsAmps24V = s.loads.dcsDualLive ? (s.loads.dcsKW * 1000) / 24.1 : 0;
-    s.loads.dcsPsuAAmps = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? totalDcsAmps24V / 2 : totalDcsAmps24V) : 0;
-    s.loads.dcsPsuBAmps = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? totalDcsAmps24V / 2 : totalDcsAmps24V) : 0;
+    const totalDcsAmps24V = s.loads.dcsDualLive ? (s.loads.dcsKW * 1000) / s.loads.dcs24VBus : 0;
+    s.loads.dcsPsuAAmps = s.loads.dcsPsuA ? (bothDcsPsu ? totalDcsAmps24V * 0.52 : totalDcsAmps24V) : 0;
+    s.loads.dcsPsuBAmps = s.loads.dcsPsuB ? (bothDcsPsu ? totalDcsAmps24V * 0.48 : totalDcsAmps24V) : 0;
 
     s.loads.fieldLive = !s.faults.fieldShortCircuit && s.dsts.outputVolts > 90 && s.breakers[DualBreakerId.CB_FIELD];
     s.loads.fieldKW = s.loads.fieldLive ? 30 * loadScale : 0;
@@ -435,8 +487,8 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
 
     // Distribute kW back onto ACDB-A & ACDB-B (including 92% AC/DC PSU efficiency for DCS 24V)
     const dcsAcKW = s.loads.dcsKW / 0.92;
-    const dcsKW_A = s.loads.dcsPsuA ? (s.loads.dcsPsuB ? dcsAcKW / 2 : dcsAcKW) : 0;
-    const dcsKW_B = s.loads.dcsPsuB ? (s.loads.dcsPsuA ? dcsAcKW / 2 : dcsAcKW) : 0;
+    const dcsKW_A = s.loads.dcsPsuA ? (bothDcsPsu ? dcsAcKW * 0.52 : dcsAcKW) : 0;
+    const dcsKW_B = s.loads.dcsPsuB ? (bothDcsPsu ? dcsAcKW * 0.48 : dcsAcKW) : 0;
     const fieldKW_A = s.loads.fieldLive && s.dsts.selectedSource === 'A' ? s.loads.fieldKW : 0;
     const fieldKW_B = s.loads.fieldLive && s.dsts.selectedSource === 'B' ? s.loads.fieldKW : 0;
 
@@ -480,16 +532,23 @@ export const calculateDualPowerFlow = (prevState: DualSimulationState): DualSimu
     s.totalKW = busAKW + busBKW;
     s.pf = 0.92;
     s.totalKVA = s.totalKW / s.pf;
-    s.thd = s.totalKW > 0 ? (isNonLin ? 1.8 : 1.1) : 0;
+    s.thd = s.totalKW > 0
+        ? +((isNonLin ? 1.8 : 1.1) + (100 / (Math.max(10, s.trains.trainA.inverter.loadPct + s.trains.trainB.inverter.loadPct) + 20)) * 0.6).toFixed(2)
+        : 0;
 
     // 8. Alarms
     if (s.faults.epo) s.alarms.push('CRITICAL: EPO ACTIVATED');
     if (s.faults.mainsAFailure) s.alarms.push('TRAIN-A UTILITY FAILURE');
+    else if (s.voltages.utilityAInput > 50 && !rectAFreqOK) s.alarms.push(`TRAIN-A INPUT FREQ OOT (${s.frequencies.utilityA.toFixed(1)}Hz, 47.5-52.5Hz)`);
     else if (s.voltages.utilityAInput > 50 && s.voltages.utilityAInput < 353) s.alarms.push(`TRAIN-A AC UNDERVOLTAGE (${s.voltages.utilityAInput.toFixed(0)}V < 353V)`);
     else if (s.voltages.utilityAInput > 477) s.alarms.push(`TRAIN-A AC OVERVOLTAGE (${s.voltages.utilityAInput.toFixed(0)}V > 477V)`);
     if (s.faults.mainsBFailure) s.alarms.push('TRAIN-B UTILITY FAILURE');
+    else if (s.voltages.utilityBInput > 50 && !rectBFreqOK) s.alarms.push(`TRAIN-B INPUT FREQ OOT (${s.frequencies.utilityB.toFixed(1)}Hz, 47.5-52.5Hz)`);
     else if (s.voltages.utilityBInput > 50 && s.voltages.utilityBInput < 353) s.alarms.push(`TRAIN-B AC UNDERVOLTAGE (${s.voltages.utilityBInput.toFixed(0)}V < 353V)`);
     else if (s.voltages.utilityBInput > 477) s.alarms.push(`TRAIN-B AC OVERVOLTAGE (${s.voltages.utilityBInput.toFixed(0)}V > 477V)`);
+    if (!bypassFreqOK && s.voltages.bypassAInput > 50 && !s.faults.bypassFailure) {
+        s.alarms.push(`PLL UNLOCKED: CRYSTAL 50.0Hz (BYP ${bypFreqRef.toFixed(1)}Hz OOT)`);
+    }
     if (s.breakers[DualBreakerId.CB_DSTS_MBP] && s.dsts.selectedSource === 'B' && s.dsts.syncError > 5) {
         s.alarms.push(`CRITICAL: DSTS-MBP OUT-OF-SYNC TIE (ΔΦ ${s.dsts.syncError.toFixed(1)}° > 5°)`);
     }

@@ -28,40 +28,58 @@ export const ParallelProcedurePanel: React.FC<ProcedurePanelProps> = ({
 
     if (!procedure) {
         return (
-            <div className="h-full p-4 pl-6 flex flex-col gap-2.5 overflow-y-auto">
-                <h2 className="text-lg font-bold text-slate-200">Parallel SOPs</h2>
+            <div className="h-full p-3 pl-4 flex flex-col gap-1.5 overflow-y-auto">
+                <h2 className="text-sm font-black uppercase tracking-wider text-slate-200 mb-0.5">Parallel SOPs</h2>
 
-                <button onClick={() => onSelectProcedure('sys_maint_bypass')} className="bg-slate-700 hover:bg-blue-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-                    <div className="font-bold text-sm">SOP-01: Maint. Bypass Transfer</div>
-                    <div className="text-[11px] text-slate-400">Normal → Maintenance (UPS Isolation)</div>
+                <button onClick={() => onSelectProcedure('sys_maint_bypass')} className="bg-amber-950/50 hover:bg-amber-900/60 py-1.5 px-2.5 rounded text-left border border-amber-500/40 border-l-4 border-l-amber-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-01: Maint. Bypass Transfer</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">ISOLATE</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Normal → Maintenance (UPS Isolation)</div>
                 </button>
 
-                <button onClick={() => onSelectProcedure('system_return_bypass')} className="bg-slate-700 hover:bg-blue-500 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors border-l-4 border-l-blue-400">
-                    <div className="font-bold text-sm">SOP-02: Return from Bypass</div>
-                    <div className="text-[11px] text-slate-400">Maintenance → Normal Operation</div>
+                <button onClick={() => onSelectProcedure('system_return_bypass')} className="bg-emerald-950/50 hover:bg-emerald-900/60 py-1.5 px-2.5 rounded text-left border border-emerald-500/40 border-l-4 border-l-emerald-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-02: Return from Bypass</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">RESTORE</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Maintenance → Normal Operation</div>
                 </button>
 
-                <button onClick={() => onSelectProcedure('module_iso')} className="bg-slate-700 hover:bg-teal-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-                    <div className="font-bold text-sm">SOP-03: Module Isolation</div>
-                    <div className="text-[11px] text-slate-400">Isolate Module 1, Maintain Module 2</div>
+                <button onClick={() => onSelectProcedure('module_iso')} className="bg-amber-950/50 hover:bg-amber-900/60 py-1.5 px-2.5 rounded text-left border border-amber-500/40 border-l-4 border-l-amber-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-03: Module Isolation</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">ISOLATE</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Isolate Module 1, Maintain Module 2</div>
                 </button>
 
-                <button onClick={() => onSelectProcedure('module1_pm')} className="bg-slate-700 hover:bg-purple-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-                    <div className="font-bold text-sm">SOP-04: M1 Preventive Maint</div>
-                    <div className="text-[11px] text-slate-400">Full Isolation & Safe Discharge</div>
+                <button onClick={() => onSelectProcedure('module1_pm')} className="bg-amber-950/50 hover:bg-amber-900/60 py-1.5 px-2.5 rounded text-left border border-amber-500/40 border-l-4 border-l-amber-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-04: M1 Preventive Maint</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">MAINT</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Full Isolation & Safe Discharge</div>
                 </button>
 
-                <button onClick={() => onSelectProcedure('module1_restore')} className="bg-slate-700 hover:bg-green-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-                    <div className="font-bold text-sm">SOP-05: M1 Restoration</div>
-                    <div className="text-[11px] text-slate-400">Return to Service (Sync & Parallel)</div>
+                <button onClick={() => onSelectProcedure('module1_restore')} className="bg-emerald-950/50 hover:bg-emerald-900/60 py-1.5 px-2.5 rounded text-left border border-emerald-500/40 border-l-4 border-l-emerald-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-05: M1 Restoration</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">RESTORE</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Return to Service (Sync & Parallel)</div>
                 </button>
 
-                <button onClick={() => onSelectProcedure('utility_fail_test')} className="bg-slate-700 hover:bg-amber-600 py-1.5 px-3 rounded text-left border border-slate-600 transition-colors">
-                    <div className="font-bold text-sm">SOP-06: Simulation of Mains Failure</div>
-                    <div className="text-[11px] text-slate-400">Battery Backup Verification</div>
+                <button onClick={() => onSelectProcedure('utility_fail_test')} className="bg-rose-950/45 hover:bg-rose-900/60 py-1.5 px-2.5 rounded text-left border border-rose-500/40 border-l-4 border-l-rose-400 transition-colors">
+                    <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-bold text-xs text-white leading-tight">SOP-06: Simulation of Mains Failure</span>
+                        <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 shrink-0">DRILL</span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-tight mt-0.5">Battery Backup Verification</div>
                 </button>
 
-                <div className="mt-2 p-3 bg-yellow-900/20 border border-yellow-700/50 rounded text-xs text-yellow-200 leading-normal">
+                <div className="mt-1 p-2.5 bg-yellow-900/20 border border-yellow-700/50 rounded text-[11px] text-yellow-200 leading-snug">
                     ⚠️ <strong>WARNING:</strong> Parallel Switching requires strict synchronization. Ensure Phase Angle &lt; 5° before closing output breakers.
                 </div>
             </div>

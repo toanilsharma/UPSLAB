@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert, SlidersHorizontal, Pause, Play, Undo2 } from 'lucide-react';
+import { Home, RotateCcw, Zap, BookOpen, Volume2, VolumeX, OctagonAlert, SlidersHorizontal, Pause, Play, Undo2, Maximize2 } from 'lucide-react';
 import { DualSLD } from './components/DualSLD';
 import { DualDashboard } from './components/DualDashboard';
 import { DualFaceplate } from './components/DualFaceplate';
@@ -20,6 +20,9 @@ import {
     PROC_DUAL_TRAIN_A_MAINT,
     PROC_DUAL_BUS_A_FAULT,
     PROC_DUAL_MAINS_FAIL,
+    PROC_DUAL_TRAIN_A_RESTORE,
+    PROC_DUAL_BOTH_ISOLATE,
+    PROC_DUAL_BOTH_RESTORE,
 } from './dual_constants';
 import {
     DualSimulationState,
@@ -43,6 +46,9 @@ const PROCEDURES: DualProcedure[] = [
     PROC_DUAL_TRAIN_A_MAINT,
     PROC_DUAL_BUS_A_FAULT,
     PROC_DUAL_MAINS_FAIL,
+    PROC_DUAL_TRAIN_A_RESTORE,
+    PROC_DUAL_BOTH_ISOLATE,
+    PROC_DUAL_BOTH_RESTORE,
 ];
 
 const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onSwitchMode }) => {
@@ -73,13 +79,15 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
     const [epoArmed, setEpoArmed] = useState(false);
     const [sopCollapsed, setSopCollapsed] = useState(false);
     const [bottomCollapsed, setBottomCollapsed] = useState(false);
-    const [rightTab, setRightTab] = useState<'LOGS' | 'SYNC'>('SYNC');
+    const [rightTab, setRightTab] = useState<'LOGS' | 'HEALTH' | 'SYNC'>('SYNC');
     const [syncMode, setSyncMode] = useState<'BUS_AB' | 'A_BYP' | 'B_BYP'>('BUS_AB');
 
     const addLog = useCallback((message: string, type: DualLogEntry['type'] = 'INFO') => {
+        const now = new Date();
+        const ms = String(now.getMilliseconds()).padStart(3, '0');
         setLogs(prev => [{
             id: Math.random().toString(36).slice(2, 9),
-            timestamp: new Date().toLocaleTimeString(),
+            timestamp: `${now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}.${ms}`,
             message,
             type,
         }, ...prev].slice(0, 40));
@@ -140,6 +148,11 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                 return;
             }
             if (action === 'TRANSFER' && (value === 'A' || value === 'B')) {
+                if (value === 'B' && state.breakers[DualBreakerId.CB_DSTS_MBP]) {
+                    audioService.play('alarm_warning');
+                    addLog('BLOCKED DSTS-1: Open DSTS-MBP before transferring away from BUS A', 'ERROR');
+                    return;
+                }
                 const currentAlive = state.dsts.selectedSource === 'A'
                     ? (state.voltages.busA > 90 && state.breakers[DualBreakerId.CB_DSTS_A])
                     : (state.voltages.busB > 90 && state.breakers[DualBreakerId.CB_DSTS_B]);
@@ -241,6 +254,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                 faults: { ...base.faults, ...(init.faults || {}) },
                 controls: { ...base.controls, ...(init.controls || {}) },
                 dsts: { ...base.dsts, ...(init.dsts || {}) },
+                trains: { ...base.trains, ...(init.trains || {}) },
             });
             addLog(`Started ${proc.name}`, 'INFO');
         }
@@ -438,10 +452,10 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                 </h1>
                             </div>
                             {onSwitchMode && (
-                                <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
-                                    <button onClick={() => onSwitchMode('SINGLE')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">SINGLE</button>
-                                    <button onClick={() => onSwitchMode('PARALLEL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">PARALLEL</button>
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">2N DUAL</span>
+                                <div className="flex items-center gap-0.5 bg-slate-950 border-2 border-emerald-400/70 rounded-md p-0.5 text-[10px] font-black shadow-[0_0_12px_rgba(52,211,153,0.25)]">
+                                    <button onClick={() => onSwitchMode('SINGLE')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-cyan-600/60 transition-colors">SINGLE</button>
+                                    <button onClick={() => onSwitchMode('PARALLEL')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-purple-600/60 transition-colors">PARALLEL</button>
+                                    <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 shadow-sm tracking-wide">2N DUAL</span>
                                 </div>
                             )}
                             <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
@@ -473,13 +487,28 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                     )}
                                 </div>
                             ) : (
-                                <span className="hidden xl:inline text-[10px] font-mono font-medium text-slate-200 tracking-wider uppercase">
-                                    IEC 62040-3 2N (A+B) · DSTS-1 · DCS 24V · IEEE 142
+                                <span className="hidden xl:inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/70 text-[10px] font-mono font-bold text-slate-200 tracking-wider uppercase">
+                                    <span className="text-cyan-300">LOAD: {state.totalKW.toFixed(0)} kW</span>
+                                    <span className="text-slate-600">·</span>
+                                    <span className="text-emerald-300">DSTS: BUS {state.dsts.selectedSource}</span>
+                                    <span className="text-slate-600">·</span>
+                                    <span className="text-emerald-400">0 ALARMS</span>
                                 </span>
                             )}
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                                onClick={() => {
+                                    const full = !(sopCollapsed && bottomCollapsed);
+                                    setSopCollapsed(full);
+                                    setBottomCollapsed(full);
+                                }}
+                                className={`flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-bold ${sopCollapsed && bottomCollapsed ? 'bg-cyan-700 border-cyan-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-200 hover:border-cyan-400'}`}
+                                title="Toggle Full-Screen SLD (Collapses SOPs & Telemetry Dock)"
+                            >
+                                <Maximize2 size={11} /> <span className="hidden 2xl:inline">FULL SLD</span>
+                            </button>
                             <button
                                 onClick={() => setSimSpeed(s => s === 1 ? 5 : s === 5 ? 0 : 1)}
                                 className={`flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-mono font-black ${simSpeed === 0 ? 'bg-amber-700 border-amber-400 text-white' : simSpeed === 5 ? 'bg-purple-700 border-purple-400 text-white' : 'bg-slate-800 border-slate-600 text-cyan-300'}`}
@@ -609,7 +638,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                     </div>
                 ) : (
                 <div className="flex-1 flex min-h-0">
-                    <div className="w-36 flex-none bg-slate-900/95 border-r border-slate-800">
+                    <div className="w-[156px] flex-none bg-slate-900/95 border-r border-slate-800">
                         <DualDashboard
                             state={state}
                             vertical
@@ -621,9 +650,17 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                 />
                                 <LHSGridControls
                                     mainsV={state.controls.mainsSetpointV ?? 415}
+                                    mainsBV={state.controls.mainsBSetpointV ?? state.controls.mainsSetpointV ?? 415}
                                     bypassV={state.controls.bypassSetpointV ?? 415}
+                                    freqHz={state.controls.freqSetpointHz ?? 50.0}
+                                    mainsBFreqHz={state.controls.mainsBFreqHz ?? state.controls.freqSetpointHz ?? 50.0}
+                                    bypassFreqHz={state.controls.bypassFreqHz ?? 50.0}
                                     onChangeMains={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsSetpointV: v } }))}
+                                    onChangeMainsB={(v) => setState(s => ({ ...s, controls: { ...s.controls, mainsBSetpointV: v } }))}
                                     onChangeBypass={(v) => setState(s => ({ ...s, controls: { ...s.controls, bypassSetpointV: v } }))}
+                                    onChangeFreq={(f) => setState(s => ({ ...s, controls: { ...s.controls, freqSetpointHz: f } }))}
+                                    onChangeMainsBFreq={(f) => setState(s => ({ ...s, controls: { ...s.controls, mainsBFreqHz: f } }))}
+                                    onChangeBypassFreq={(f) => setState(s => ({ ...s, controls: { ...s.controls, bypassFreqHz: f } }))}
                                 />
                                 </>
                             }
@@ -662,13 +699,16 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                     </div>
                                     <div className="w-1/2 h-full bg-slate-900 flex flex-col min-h-0">
                                         <div className="flex bg-slate-800/50 border-b border-slate-800">
-                                            <button onClick={() => setRightTab('LOGS')} className={`flex-1 py-1.5 text-[10px] font-bold ${rightTab === 'LOGS' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
+                                            <button onClick={() => setRightTab('LOGS')} className={`flex-1 py-1 text-[10px] font-bold ${rightTab === 'LOGS' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
                                                 EVENT LOG
                                             </button>
-                                            <button onClick={() => setRightTab('SYNC')} className={`flex-1 py-1.5 text-[10px] font-bold ${rightTab === 'SYNC' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
+                                            <button onClick={() => setRightTab('HEALTH')} className={`flex-1 py-1 text-[10px] font-bold ${rightTab === 'HEALTH' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
+                                                MODULE HEALTH
+                                            </button>
+                                            <button onClick={() => setRightTab('SYNC')} className={`flex-1 py-1 text-[10px] font-bold ${rightTab === 'SYNC' ? 'bg-slate-900 text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'}`}>
                                                 PHASE SYNC
                                             </button>
-                                            <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1.5 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-800">
+                                            <button onClick={() => setBottomCollapsed(true)} className="px-3 py-1 text-[10px] font-bold text-slate-400 hover:text-white border-l border-slate-800">
                                                 ▼
                                             </button>
                                         </div>
@@ -688,6 +728,20 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                                                     <div key={l.id} className="flex gap-2 text-slate-300">
                                                         <span className="text-slate-500">{l.timestamp}</span>
                                                         <span className={l.type === 'ALARM' || l.type === 'ERROR' ? 'text-red-400 font-bold' : 'text-cyan-300'}>{l.message}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : rightTab === 'HEALTH' ? (
+                                            <div className="flex-1 p-2.5 grid grid-cols-2 gap-3 text-[10px] font-mono overflow-auto">
+                                                {[
+                                                    { name: 'TRAIN A (UPS-A)', t: state.trains.trainA, color: 'text-cyan-300' },
+                                                    { name: 'TRAIN B (UPS-B)', t: state.trains.trainB, color: 'text-emerald-300' },
+                                                ].map(({ name, t, color }) => (
+                                                    <div key={name} className="bg-slate-950/80 border border-slate-800 rounded p-2 space-y-1">
+                                                        <div className={`font-black text-[10px] border-b border-slate-800 pb-0.5 ${color}`}>{name}</div>
+                                                        <div className="flex justify-between"><span className="text-slate-400">RECT / INV °C</span><span className={t.inverter.temperature > 80 ? 'text-amber-300 font-bold' : 'text-emerald-300'}>{t.rectifier.temperature.toFixed(0)}° / {t.inverter.temperature.toFixed(0)}°</span></div>
+                                                        <div className="flex justify-between"><span className="text-slate-400">DC BUS / LOAD</span><span className="text-white">{t.dcBusVoltage.toFixed(0)}V · {t.inverter.loadPct.toFixed(0)}%</span></div>
+                                                        <div className="flex justify-between"><span className="text-slate-400">BATT SoC / SoH</span><span className="text-cyan-300">{t.battery.chargeLevel.toFixed(0)}% / {t.battery.soh.toFixed(0)}%</span></div>
                                                     </div>
                                                 ))}
                                             </div>
@@ -729,7 +783,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
 
             {/* RIGHT COLUMN: 2N SOP DRAWER */}
             {!isMobile && (
-            <div className={`${sopCollapsed ? 'w-10' : 'w-[272px]'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
+            <div className={`${sopCollapsed ? 'w-10' : 'w-[238px]'} flex-none bg-slate-900 border-l border-slate-800 shadow-xl z-20 overflow-hidden transition-all duration-200 flex flex-col`}>
                 <button
                     onClick={() => setSopCollapsed(c => !c)}
                     className="h-8 px-2 flex items-center justify-center border-b border-slate-800 bg-slate-950/60 hover:bg-slate-800 text-[10px] font-bold text-cyan-400"
@@ -765,7 +819,7 @@ const DualRedundantApp: React.FC<DualRedundantAppProps> = ({ onReturnToMenu, onS
                             )}
                             maxFreqDiffHz={Math.max(
                                 Math.abs(state.frequencies.busA - state.frequencies.busB),
-                                Math.abs(state.frequencies.busA - state.frequencies.utilityA)
+                                Math.abs(state.frequencies.busA - (state.frequencies.bypass ?? state.frequencies.utilityA))
                             )}
                             bypassSecVolts={state.voltages.bypassAInput * (110 / 415)}
                             traces={[

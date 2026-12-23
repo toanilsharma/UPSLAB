@@ -63,9 +63,11 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
     const logContainerRef = useRef<HTMLDivElement>(null);
 
     const addLog = (message: string, type: LogEntry['type'] = 'INFO') => {
+        const now = new Date();
+        const ms = String(now.getMilliseconds()).padStart(3, '0');
         const entry: LogEntry = {
             id: Math.random().toString(36).substr(2, 9),
-            timestamp: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            timestamp: `${now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}.${ms}`,
             message,
             type
         };
@@ -544,10 +546,10 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                     </h1>
                                 </div>
                                 {onSwitchMode && (
-                                    <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded p-0.5 text-[9px] font-black">
-                                        <button onClick={() => onSwitchMode('SINGLE')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">SINGLE</button>
-                                        <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white">PARALLEL</span>
-                                        <button onClick={() => onSwitchMode('DUAL')} className="px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">2N DUAL</button>
+                                    <div className="flex items-center gap-0.5 bg-slate-950 border-2 border-purple-400/70 rounded-md p-0.5 text-[10px] font-black shadow-[0_0_12px_rgba(192,132,252,0.25)]">
+                                        <button onClick={() => onSwitchMode('SINGLE')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-cyan-600/60 transition-colors">SINGLE</button>
+                                        <span className="px-2 py-0.5 rounded bg-purple-500 text-white shadow-sm tracking-wide">PARALLEL</span>
+                                        <button onClick={() => onSwitchMode('DUAL')} className="px-2 py-0.5 rounded text-slate-100 hover:text-white hover:bg-emerald-600/60 transition-colors">2N DUAL</button>
                                     </div>
                                 )}
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
@@ -1015,8 +1017,12 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                     <LHSGridControls
                                         mainsV={state.controls?.mainsSetpointV ?? 415}
                                         bypassV={state.controls?.bypassSetpointV ?? 415}
+                                        freqHz={state.controls?.freqSetpointHz ?? 50.0}
+                                        bypassFreqHz={state.controls?.bypassFreqHz ?? 50.0}
                                         onChangeMains={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), mainsSetpointV: v } }))}
                                         onChangeBypass={(v) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), bypassSetpointV: v } }))}
+                                        onChangeFreq={(f) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), freqSetpointHz: f } }))}
+                                        onChangeBypassFreq={(f) => setState(prev => ({ ...prev, controls: { ...(prev.controls || { loadScalePct: 100, nonLinearLoad: true, gensetMode: false }), bypassFreqHz: f } }))}
                                     />
                                     </>
                                 }
@@ -1038,7 +1044,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                 highlightTarget={!examMode && activeProcedure && !procedureCompleted ? activeProcedure.steps[stepIndex]?.expectedAction?.target : null}
                             />
                         </div>
-                        <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-36'}`}>
+                        <div className={`flex-none flex flex-col border-t-2 border-cyan-500/20 bg-gradient-to-b from-slate-900 to-slate-950 shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-all duration-200 ${bottomCollapsed ? 'h-8' : 'h-32'}`}>
                             {bottomCollapsed ? (
                                 <div className="h-8 px-4 flex items-center justify-between bg-slate-900/95">
                                     <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400">
@@ -1146,7 +1152,7 @@ const ParallelApp: React.FC<ParallelAppProps> = ({ onReturnToMenu, onSwitchMode 
                                 )}
                                 maxFreqDiffHz={Math.max(
                                     Math.abs(state.modules.module1.inverter.freq - state.modules.module2.inverter.freq),
-                                    Math.abs(state.frequencies.load - state.frequencies.utility)
+                                    Math.abs(state.frequencies.load - (state.frequencies.bypass ?? state.frequencies.utility))
                                 )}
                                 bypassSecVolts={state.voltages.bypassInput * (110 / 415)}
                                 traces={[
